@@ -1,21 +1,161 @@
-// Bonsai Bolometer — Phase 1: Project Setup
-// Initializes the HTML5 Canvas, game container sizing, and main game loop.
+// Bonsai Bolometer — Phase 2: Canvas Rendering
+// Layered background caching, game object rendering, smooth animation,
+// particle pooling, and throttled frame-performance metrics.
 
 const canvas = document.getElementById("game-canvas");
 const ctx = canvas.getContext("2d");
 const fpsCounter = document.getElementById("fps-counter");
 const canvasSizeLabel = document.getElementById("canvas-size");
 
+// Offscreen canvas for caching static background layers (performance)
+const bgCache = document.createElement("canvas");
+const bgCtx = bgCache.getContext("2d");
+
+const PARTICLE_COUNT = 28;
+const MAX_DT = 0.05; // Clamp delta time for smooth animation across tab switches
+
 const gameState = {
   width: 0,
   height: 0,
+  dpr: 1,
   elapsed: 0,
   lastTime: 0,
   running: false,
+  rafId: null,
+  // Performance metrics
   fpsFrames: 0,
   fpsTimer: 0,
-  rafId: null,
+  frameTimeSum: 0,
+  // Entities
+  particles: [],
+  bonsai: { x: 0, y: 0, scale: 1 },
+  sensor: { x: 0, y: 0, scale: 1, scanPhase: 0 },
+  waves: [],
 };
+
+// Pre-allocate pooled particles to avoid per-frame garbage collection
+function initParticles() {
+  gameState.particles = [];
+  for (let i = 0; i < PARTICLE_COUNT; i++) {
+    gameState.particles.push(resetParticle({}, true));
+  }
+}
+
+function resetParticle(p, randomY = false) {
+  const w = gameState.width || 800;
+  const h = gameState.height || 450;
+  p.x = Math.random() * w;
+  p.y = randomY ? Math.random() * h : h * 0.78 + Math.random() * 20;
+  p.baseX = p.x;
+  p.radius = 1.5 + Math.random() * 2.5;
+  p.speedY = 10 + Math.random() * 22;
+  p.swayAmp = 6 + Math.random() * 14;
+  p.swayFreq = 0.6 + Math.random() * 1.1;
+  p.phase = Math.random() * Math.PI * 2;
+  p.alpha = 0.15 + Math.random() * 0.35;
+  p.warm = Math.random() > 0.65;
+  return p;
+}
+
+// Pre-allocate concentric thermal/radiation waves
+function initWaves() {
+  gameState.waves = [
+    { progress: 0.0 },
+    { progress: 0.33 },
+    { progress: 0.66 },
+  ];
+}
+
+function updateLayout() {
+  const { width, height } = gameState;
+  const groundY = height * 0.78;
+  const scale = Math.min(width / 920, height / 518);
+
+  gameState.bonsai.x = width * 0.38;
+  gameState.bonsai.y = groundY;
+  gameState.bonsai.scale = scale;
+
+  gameState.sensor.x = width * 0.68;
+  gameState.sensor.y = groundY;
+  gameState.sensor.scale = scale;
+}
+
+function buildBackgroundCache() {
+  const { width, height, dpr } = gameState;
+  bgCache.width = Math.floor(width * dpr);
+  bgCache.height = Math.floor(height * dpr);
+  bgCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  const groundY = height * 0.78;
+
+  // Layer 1: Deep botanical chamber gradient
+  const skyGrad = bgCtx.createLinearGradient(0, 0, 0, groundY);
+  skyGrad.addColorStop(0, "#101c1a");
+  skyGrad.addColorStop(0.55, "#192d27");
+  skyGrad.addColorStop(1, "#223b32");
+  bgCtx.fillStyle = skyGrad;
+  bgCtx.fillRect(0, 0, width, groundY);
+
+  // Subtle ambient glow behind the bonsai
+  const glow = bgCtx.createRadialGradient(
+    width * 0.38,
+    groundY * 0.52,
+    20,
+    width * 0.38,
+    groundY * 0.52,
+    Math.min(width, height) * 0.45
+  );
+  glow.addColorStop(0, "rgba(127, 209, 168, 0.14)");
+  glow.addColorStop(1, "rgba(127, 209, 168, 0)");
+  bgCtx.fillStyle = glow;
+  bgCtx.fillRect(0, 0, width, groundY);
+
+  // Layer 2: Distant greenhouse arches silhouette
+  bgCtx.strokeStyle = "rgba(127, 209, 168, 0.06)";
+  bgCtx.lineWidth = 2;
+  const archCount = 4;
+  const archWidth = width / archCount;
+  for (let i = 0; i <= archCount; i++) {
+    const x = i * archWidth;
+    bgCtx.beginPath();
+    bgCtx.moveTo(x, groundY);
+    bgCtx.lineTo(x, groundY * 0.25);
+    bgCtx.stroke();
+
+    if (i < archCount) {
+      bgCtx.beginPath();
+      bgCtx.arc(x + archWidth / 2, groundY * 0.25, archWidth / 2, Math.PI, 0);
+      bgCtx.stroke();
+    }
+  }
+
+  // Layer 3: Calibration grid
+  const gridSize = 40;
+  bgCtx.strokeStyle = "rgba(127, 209, 168, 0.045)";
+  bgCtx.lineWidth = 1;
+  bgCtx.beginPath();
+  for (let x = gridSize; x < width; x += gridSize) {
+    bgCtx.moveTo(x, 0);
+    bgCtx.lineTo(x, groundY);
+  }
+  for (let y = gridSize; y < groundY; y += gridSize) {
+    bgCtx.moveTo(0, y);
+    bgCtx.lineTo(width, y);
+  }
+  bgCtx.stroke();
+
+  // Layer 4: Wooden lab bench / foreground surface
+  const benchGrad = bgCtx.createLinearGradient(0, groundY, 0, height);
+  benchGrad.addColorStop(0, "#2f2722");
+  benchGrad.addColorStop(0.18, "#261f1b");
+  benchGrad.addColorStop(1, "#161210");
+  bgCtx.fillStyle = benchGrad;
+  bgCtx.fillRect(0, groundY, width, height - groundY);
+
+  // Crisp bench edge highlight
+  bgCtx.fillStyle = "rgba(215, 190, 160, 0.16)";
+  bgCtx.fillRect(0, groundY, width, 2);
+}
 
 function resizeCanvas() {
   const rect = canvas.getBoundingClientRect();
@@ -23,11 +163,14 @@ function resizeCanvas() {
 
   gameState.width = Math.max(1, Math.floor(rect.width));
   gameState.height = Math.max(1, Math.floor(rect.height));
+  gameState.dpr = dpr;
 
   canvas.width = Math.floor(gameState.width * dpr);
   canvas.height = Math.floor(gameState.height * dpr);
-
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  updateLayout();
+  buildBackgroundCache();
 
   if (canvasSizeLabel) {
     canvasSizeLabel.textContent = `${gameState.width} × ${gameState.height}`;
@@ -36,75 +179,277 @@ function resizeCanvas() {
 
 function update(dt) {
   gameState.elapsed += dt;
+  gameState.sensor.scanPhase += dt * 1.4;
 
-  // Update FPS counter once every 0.5 seconds
-  gameState.fpsFrames += 1;
-  gameState.fpsTimer += dt;
-  if (gameState.fpsTimer >= 0.5) {
-    const fps = Math.round(gameState.fpsFrames / gameState.fpsTimer);
-    if (fpsCounter) {
-      fpsCounter.textContent = `FPS: ${fps}`;
+  // Update pooled ambient particles
+  const { particles, width, height } = gameState;
+  for (let i = 0; i < particles.length; i++) {
+    const p = particles[i];
+    p.y -= p.speedY * dt;
+    p.x = p.baseX + Math.sin(gameState.elapsed * p.swayFreq + p.phase) * p.swayAmp;
+
+    if (p.y < -10 || p.x < -20 || p.x > width + 20) {
+      resetParticle(p, false);
     }
-    gameState.fpsFrames = 0;
-    gameState.fpsTimer = 0;
+  }
+
+  // Update concentric emission waves
+  for (let i = 0; i < gameState.waves.length; i++) {
+    const w = gameState.waves[i];
+    w.progress += dt * 0.42;
+    if (w.progress >= 1) {
+      w.progress -= 1;
+    }
   }
 }
 
-function renderBackgroundGrid(width, height) {
-  const gridSize = 40;
-  ctx.strokeStyle = "rgba(127, 209, 168, 0.06)";
-  ctx.lineWidth = 1;
-
-  ctx.beginPath();
-  for (let x = gridSize; x < width; x += gridSize) {
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, height);
+function renderParticles() {
+  const { particles } = gameState;
+  for (let i = 0; i < particles.length; i++) {
+    const p = particles[i];
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+    ctx.fillStyle = p.warm
+      ? `rgba(244, 198, 130, ${p.alpha})`
+      : `rgba(127, 209, 168, ${p.alpha})`;
+    ctx.fill();
   }
-  for (let y = gridSize; y < height; y += gridSize) {
-    ctx.moveTo(0, y);
-    ctx.lineTo(width, y);
+}
+
+function renderThermalWaves() {
+  const { bonsai, sensor, waves } = gameState;
+  const startX = bonsai.x + 12 * bonsai.scale;
+  const startY = bonsai.y - 165 * bonsai.scale;
+  const maxRadius = Math.hypot(sensor.x - startX, sensor.y - 135 * sensor.scale - startY) * 0.88;
+
+  ctx.save();
+  for (let i = 0; i < waves.length; i++) {
+    const t = waves[i].progress;
+    const radius = 24 * bonsai.scale + t * maxRadius;
+    const alpha = (1 - t) * 0.28;
+
+    ctx.beginPath();
+    ctx.arc(startX, startY, radius, -0.55, 0.45);
+    ctx.strokeStyle = `rgba(244, 198, 130, ${alpha})`;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function renderBonsai() {
+  const { x, y, scale } = gameState.bonsai;
+  const sway = Math.sin(gameState.elapsed * 1.35) * 4;
+
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(scale, scale);
+
+  // Ground shadow
+  ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
+  ctx.beginPath();
+  ctx.ellipse(0, 4, 88, 11, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Ceramic pot
+  ctx.fillStyle = "#5c3d31";
+  ctx.beginPath();
+  ctx.moveTo(-66, -42);
+  ctx.lineTo(66, -42);
+  ctx.lineTo(50, -4);
+  ctx.lineTo(-50, -4);
+  ctx.closePath();
+  ctx.fill();
+
+  // Pot rim
+  ctx.fillStyle = "#7a5141";
+  ctx.beginPath();
+  ctx.roundRect(-72, -52, 144, 14, 5);
+  ctx.fill();
+
+  // Soil mound
+  ctx.fillStyle = "#2b211a";
+  ctx.beginPath();
+  ctx.ellipse(0, -52, 62, 10, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Curved bonsai trunk
+  ctx.strokeStyle = "#5a4234";
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.lineWidth = 22;
+  ctx.beginPath();
+  ctx.moveTo(-8, -54);
+  ctx.bezierCurveTo(-24, -108, 28, -128, 6 + sway * 0.35, -172);
+  ctx.stroke();
+
+  // Left secondary branch
+  ctx.lineWidth = 10;
+  ctx.beginPath();
+  ctx.moveTo(-4, -112);
+  ctx.quadraticCurveTo(-56, -122, -74 + sway * 0.5, -142);
+  ctx.stroke();
+
+  // Right secondary branch
+  ctx.lineWidth = 9;
+  ctx.beginPath();
+  ctx.moveTo(10, -138);
+  ctx.quadraticCurveTo(56, -142, 74 + sway * 0.5, -158);
+  ctx.stroke();
+
+  // Foliage canopy pads (gentle sway animation)
+  const pads = [
+    { cx: -74 + sway * 0.65, cy: -148, rx: 46, ry: 22, color: "#2d6b52" },
+    { cx: 74 + sway * 0.65, cy: -162, rx: 42, ry: 20, color: "#32755a" },
+    { cx: 8 + sway * 0.85, cy: -188, rx: 64, ry: 28, color: "#3c8a6b" },
+    { cx: -12 + sway * 0.9, cy: -200, rx: 40, ry: 18, color: "#4ea380" },
+  ];
+
+  for (let i = 0; i < pads.length; i++) {
+    const pad = pads[i];
+    ctx.fillStyle = pad.color;
+    ctx.beginPath();
+    ctx.ellipse(pad.cx, pad.cy, pad.rx, pad.ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Subtle soft blossoms
+  const blossoms = [
+    { bx: -24 + sway * 0.9, by: -198 },
+    { bx: 28 + sway * 0.85, by: -184 },
+    { bx: -76 + sway * 0.65, by: -154 },
+    { bx: 68 + sway * 0.65, by: -168 },
+  ];
+  ctx.fillStyle = "#f2c6c2";
+  for (let i = 0; i < blossoms.length; i++) {
+    ctx.beginPath();
+    ctx.arc(blossoms[i].bx, blossoms[i].by, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.restore();
+}
+
+function renderBolometer() {
+  const { bonsai, sensor } = gameState;
+  const { x, y, scale, scanPhase } = sensor;
+
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(scale, scale);
+
+  // Ground shadow
+  ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
+  ctx.beginPath();
+  ctx.ellipse(0, 4, 46, 8, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Base plate
+  ctx.fillStyle = "#2b3835";
+  ctx.beginPath();
+  ctx.roundRect(-36, -16, 72, 16, 4);
+  ctx.fill();
+
+  // Vertical stand
+  ctx.fillStyle = "#485d58";
+  ctx.fillRect(-7, -132, 14, 118);
+
+  // Sensor head housing
+  ctx.fillStyle = "#22302d";
+  ctx.strokeStyle = "#5c7d74";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.roundRect(-42, -166, 84, 48, 8);
+  ctx.fill();
+  ctx.stroke();
+
+  // Thermal aperture / lens facing left toward the bonsai
+  ctx.fillStyle = "#121a18";
+  ctx.beginPath();
+  ctx.arc(-32, -142, 13, 0, Math.PI * 2);
+  ctx.fill();
+
+  const lensPulse = 0.55 + Math.sin(gameState.elapsed * 3.2) * 0.35;
+  ctx.fillStyle = `rgba(244, 198, 130, ${lensPulse})`;
+  ctx.beginPath();
+  ctx.arc(-32, -142, 6.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Mini readout screen on sensor body
+  ctx.fillStyle = "#0e1915";
+  ctx.beginPath();
+  ctx.roundRect(-8, -156, 38, 28, 4);
+  ctx.fill();
+
+  // Animated mini waveform inside readout screen
+  ctx.strokeStyle = "#7fd1a8";
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  for (let i = 0; i <= 30; i += 3) {
+    const wx = -4 + i;
+    const wy = -142 + Math.sin(scanPhase * 2 + i * 0.35) * 6;
+    if (i === 0) ctx.moveTo(wx, wy);
+    else ctx.lineTo(wx, wy);
   }
   ctx.stroke();
+
+  // Status LED
+  ctx.fillStyle = "#7fd1a8";
+  ctx.beginPath();
+  ctx.arc(32, -156, 3, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.restore();
+
+  // Faint scanning beam toward the bonsai canopy
+  const beamStartX = x - 34 * scale;
+  const beamStartY = y - 142 * scale;
+  const targetX = bonsai.x + 12 * bonsai.scale;
+  const targetY = bonsai.y - (176 + Math.sin(scanPhase) * 18) * bonsai.scale;
+
+  const beamGrad = ctx.createLinearGradient(beamStartX, beamStartY, targetX, targetY);
+  beamGrad.addColorStop(0, "rgba(244, 198, 130, 0.24)");
+  beamGrad.addColorStop(1, "rgba(244, 198, 130, 0.0)");
+
+  ctx.save();
+  ctx.fillStyle = beamGrad;
+  ctx.beginPath();
+  ctx.moveTo(beamStartX, beamStartY - 5 * scale);
+  ctx.lineTo(beamStartX, beamStartY + 5 * scale);
+  ctx.lineTo(targetX, targetY + 26 * scale);
+  ctx.lineTo(targetX, targetY - 26 * scale);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
 }
 
 function render() {
-  const { width, height, elapsed } = gameState;
+  const { width, height } = gameState;
 
-  // Clear canvas
-  ctx.fillStyle = "#1d2a24";
-  ctx.fillRect(0, 0, width, height);
+  // Blit cached static background layers in a single draw call
+  ctx.drawImage(bgCache, 0, 0, width, height);
 
-  renderBackgroundGrid(width, height);
+  renderParticles();
+  renderThermalWaves();
+  renderBonsai();
+  renderBolometer();
+}
 
-  // Pulsing placeholder indicator to confirm the main loop is active
-  const cx = width / 2;
-  const cy = height / 2;
-  const pulse = 1 + Math.sin(elapsed * 2.5) * 0.08;
+function updatePerformanceStats(frameDurationMs, dt) {
+  gameState.fpsFrames += 1;
+  gameState.fpsTimer += dt;
+  gameState.frameTimeSum += frameDurationMs;
 
-  ctx.save();
-  ctx.translate(cx, cy);
-
-  ctx.beginPath();
-  ctx.arc(0, 0, 44 * pulse, 0, Math.PI * 2);
-  ctx.strokeStyle = "rgba(127, 209, 168, 0.45)";
-  ctx.lineWidth = 2;
-  ctx.stroke();
-
-  ctx.beginPath();
-  ctx.arc(0, 0, 8, 0, Math.PI * 2);
-  ctx.fillStyle = "#7fd1a8";
-  ctx.fill();
-
-  ctx.fillStyle = "#e6f2ec";
-  ctx.font = "600 18px system-ui, -apple-system, sans-serif";
-  ctx.textAlign = "center";
-  ctx.fillText("Bonsai Bolometer", 0, 82);
-
-  ctx.fillStyle = "#8ea89b";
-  ctx.font = "400 13px system-ui, -apple-system, sans-serif";
-  ctx.fillText("Phase 1 initialized — game loop running", 0, 104);
-
-  ctx.restore();
+  if (gameState.fpsTimer >= 0.5) {
+    const fps = Math.round(gameState.fpsFrames / gameState.fpsTimer);
+    const avgMs = (gameState.frameTimeSum / gameState.fpsFrames).toFixed(1);
+    if (fpsCounter) {
+      fpsCounter.textContent = `FPS: ${fps} | Frame: ${avgMs} ms`;
+    }
+    gameState.fpsFrames = 0;
+    gameState.fpsTimer = 0;
+    gameState.frameTimeSum = 0;
+  }
 }
 
 function gameLoop(timestamp) {
@@ -114,18 +459,24 @@ function gameLoop(timestamp) {
     gameState.lastTime = timestamp;
   }
 
-  // Clamp dt to avoid large jumps when switching tabs
-  const dt = Math.min((timestamp - gameState.lastTime) / 1000, 0.1);
+  const frameStart = performance.now();
+  const dt = Math.min((timestamp - gameState.lastTime) / 1000, MAX_DT);
   gameState.lastTime = timestamp;
 
   update(dt);
   render();
+
+  const frameDurationMs = performance.now() - frameStart;
+  updatePerformanceStats(frameDurationMs, dt);
 
   gameState.rafId = window.requestAnimationFrame(gameLoop);
 }
 
 function init() {
   resizeCanvas();
+  initParticles();
+  initWaves();
+
   window.addEventListener("resize", resizeCanvas);
 
   gameState.running = true;
