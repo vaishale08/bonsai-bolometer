@@ -238,7 +238,7 @@ function setState(nextState) {
   gameState.mode = nextState;
 
   if (statusBadge) {
-    statusBadge.textContent = `Phase 16 · ${STATE_LABELS[nextState]}`;
+    statusBadge.textContent = `Phase 17 · ${STATE_LABELS[nextState]}`;
   }
 
   // Toggle HUD visibility
@@ -989,11 +989,36 @@ function update(dt) {
     gameState.chutes.a += (targetA - gameState.chutes.a) * Math.min(1, dt * 6);
     gameState.chutes.b += (targetB - gameState.chutes.b) * Math.min(1, dt * 6);
     const diff = Math.abs(gameState.chutes.a - gameState.chutes.b);
+    // Tighter output balance window on higher levels (Level 1: 20W, Level 2: 15W, Level 3: 10W)
+    const balanceTolerance = Math.max(10, 20 - gameState.currentLevelIndex * 5);
     gameState.chutes.balanced =
-      gameState.chutes.a >= 15 && gameState.chutes.b >= 15 && diff <= 20;
+      gameState.chutes.a >= 15 && gameState.chutes.b >= 15 && diff <= balanceTolerance;
 
     // Energy supply drain & passive regeneration
     let totalDrain = 0;
+    // Count how many distinct heat sources are currently swept for dual-target bonus
+    const hitSources = new Set();
+    for (let i = 0; i < gameState.sensors.length; i++) {
+      const s = gameState.sensors[i];
+      if (!s.beamActive) continue;
+      const tiltRad = (s.aimOffset * Math.PI) / 180;
+      const beamAngle = s.facing === 1 ? -tiltRad : Math.PI + tiltRad;
+      const dirX = Math.cos(beamAngle);
+      const dirY = Math.sin(beamAngle);
+      const startX = s.x + dirX * 32 * s.scale;
+      const startY = s.y - 138 * s.scale + dirY * 32 * s.scale;
+      for (let j = 0; j < gameState.heatSources.length; j++) {
+        const h = gameState.heatSources[j];
+        const ox = h.rx * gameState.width - startX;
+        const oy = h.ry * gameState.height - startY;
+        const proj = ox * dirX + oy * dirY;
+        if (proj > 0 && Math.abs(ox * dirY - oy * dirX) <= h.r + 14) {
+          hitSources.add(j);
+        }
+      }
+    }
+    const dualBoost = hitSources.size >= 2 ? 1.5 : 1.0;
+
     for (let i = 0; i < gameState.sensors.length; i++) {
       if (gameState.sensors[i].beamActive) {
         totalDrain += 4.5 * (gameState.sensors[i].power ?? 1.0);
@@ -1005,7 +1030,30 @@ function update(dt) {
       Math.min(gameState.maxEnergy, gameState.energy + (regenRate - totalDrain) * dt)
     );
     if (gameState.energy <= 0) {
-      for (let i = 0; i < gameState.sensors.length; i++) {
+      // Count how many distinct heat sources are currently swept for dual-target bonus
+    const hitSources = new Set();
+    for (let i = 0; i < gameState.sensors.length; i++) {
+      const s = gameState.sensors[i];
+      if (!s.beamActive) continue;
+      const tiltRad = (s.aimOffset * Math.PI) / 180;
+      const beamAngle = s.facing === 1 ? -tiltRad : Math.PI + tiltRad;
+      const dirX = Math.cos(beamAngle);
+      const dirY = Math.sin(beamAngle);
+      const startX = s.x + dirX * 32 * s.scale;
+      const startY = s.y - 138 * s.scale + dirY * 32 * s.scale;
+      for (let j = 0; j < gameState.heatSources.length; j++) {
+        const h = gameState.heatSources[j];
+        const ox = h.rx * gameState.width - startX;
+        const oy = h.ry * gameState.height - startY;
+        const proj = ox * dirX + oy * dirY;
+        if (proj > 0 && Math.abs(ox * dirY - oy * dirX) <= h.r + 14) {
+          hitSources.add(j);
+        }
+      }
+    }
+    const dualBoost = hitSources.size >= 2 ? 1.5 : 1.0;
+
+    for (let i = 0; i < gameState.sensors.length; i++) {
         gameState.sensors[i].beamActive = false;
       }
     }
@@ -1018,6 +1066,29 @@ function update(dt) {
         gameState.branchKnots[k].hitIntensity - dt * 3
       );
     }
+
+    // Count how many distinct heat sources are currently swept for dual-target bonus
+    const hitSources = new Set();
+    for (let i = 0; i < gameState.sensors.length; i++) {
+      const s = gameState.sensors[i];
+      if (!s.beamActive) continue;
+      const tiltRad = (s.aimOffset * Math.PI) / 180;
+      const beamAngle = s.facing === 1 ? -tiltRad : Math.PI + tiltRad;
+      const dirX = Math.cos(beamAngle);
+      const dirY = Math.sin(beamAngle);
+      const startX = s.x + dirX * 32 * s.scale;
+      const startY = s.y - 138 * s.scale + dirY * 32 * s.scale;
+      for (let j = 0; j < gameState.heatSources.length; j++) {
+        const h = gameState.heatSources[j];
+        const ox = h.rx * gameState.width - startX;
+        const oy = h.ry * gameState.height - startY;
+        const proj = ox * dirX + oy * dirY;
+        if (proj > 0 && Math.abs(ox * dirY - oy * dirX) <= h.r + 14) {
+          hitSources.add(j);
+        }
+      }
+    }
+    const dualBoost = hitSources.size >= 2 ? 1.5 : 1.0;
 
     for (let i = 0; i < gameState.sensors.length; i++) {
       const s = gameState.sensors[i];
@@ -1053,7 +1124,7 @@ function update(dt) {
               if (!h.discovered) {
                 gameState.isDetectingHeat = true;
               }
-              const powerBoost = s.power ?? 1.0;
+              const powerBoost = (s.power ?? 1.0) * dualBoost;
               h.reveal = Math.min(1, h.reveal + dt * 1.4 * powerBoost);
               if (!h.discovered && h.reveal >= 1) {
                 h.discovered = true;
@@ -1411,6 +1482,23 @@ function renderBolometer() {
       ctx.moveTo(beamStartX, beamStartY);
       ctx.lineTo(result.endX, result.endY);
       ctx.stroke();
+
+      // Split energy pathway effect when sensor is boosted to 150% power
+      if ((s.power ?? 1.0) >= 1.5) {
+        const splitAngles = [beamAngle - 0.14, beamAngle + 0.14];
+        ctx.strokeStyle = `rgba(${color}, 0.28)`;
+        ctx.lineWidth = 3.2 * scale;
+        for (let a = 0; a < splitAngles.length; a++) {
+          const sa = splitAngles[a];
+          ctx.beginPath();
+          ctx.moveTo(beamStartX, beamStartY);
+          ctx.lineTo(
+            beamStartX + Math.cos(sa) * Math.min(result.distance, 180 * scale),
+            beamStartY + Math.sin(sa) * Math.min(result.distance, 180 * scale)
+          );
+          ctx.stroke();
+        }
+      }
 
       // Activation flash ring at lens aperture
       if (s.activationFlash > 0) {
