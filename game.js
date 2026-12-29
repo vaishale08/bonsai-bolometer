@@ -35,13 +35,12 @@ const LEVELS = [
   },
   {
     id: 2,
-    name: "Canopy",
+    name: "Twin Canopy",
     difficulty: "Moderate",
     targetScore: 250,
     chambers: [
-      { rx: 0.28, ry: 0.36, r: 20 },
-      { rx: 0.42, ry: 0.28, r: 20 },
-      { rx: 0.55, ry: 0.42, r: 20 },
+      { rx: 0.27, ry: 0.34, r: 21 },
+      { rx: 0.56, ry: 0.38, r: 21 },
     ],
   },
   {
@@ -143,18 +142,32 @@ function generateBranchKnots() {
     gameState.branchKnots = [];
     return;
   }
+  // Level 2 (Twin Canopy) adds 3 permanent knot obstacles guarding both sides
+  if (gameState.currentLevelIndex === 1) {
+    gameState.branchKnots = [
+      { id: 1, ox: -36, oy: -124, r: 12, hitIntensity: 0 },
+      { id: 2, ox: 28, oy: -134, r: 12, hitIntensity: 0 },
+      { id: 3, ox: 4, oy: -92, r: 11, hitIntensity: 0 },
+    ];
+    return;
+  }
   gameState.branchKnots = [
     { id: 1, ox: -14, oy: -98, r: 12, hitIntensity: 0 },
     { id: 2, ox: 26, oy: -132, r: 11, hitIntensity: 0 },
+    { id: 3, ox: -48, oy: -142, r: 11, hitIntensity: 0 },
   ];
 }
 
 function generateOvergrownBranches() {
-  gameState.overgrownBranches = [
+  const base = [
     { id: 1, ox: -98, oy: -128, r: 22, pruned: false },
     { id: 2, ox: 96, oy: -140, r: 24, pruned: false },
     { id: 3, ox: 18, oy: -226, r: 21, pruned: false },
   ];
+  if (gameState.currentLevelIndex >= 1) {
+    base.push({ id: 4, ox: -56, oy: -206, r: 20, pruned: false });
+  }
+  gameState.overgrownBranches = base;
 }
 
 function getOvergrownBranchHitIndex(clientX, clientY) {
@@ -225,7 +238,7 @@ function setState(nextState) {
   gameState.mode = nextState;
 
   if (statusBadge) {
-    statusBadge.textContent = `Phase 15 · ${STATE_LABELS[nextState]}`;
+    statusBadge.textContent = `Phase 16 · ${STATE_LABELS[nextState]}`;
   }
 
   // Toggle HUD visibility
