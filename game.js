@@ -39,6 +39,7 @@ const hudOverlay = document.getElementById("hud-overlay");
 const hudLevel = document.getElementById("hud-level");
 const hudTime = document.getElementById("hud-time");
 const hudScore = document.getElementById("hud-score");
+const hudSensor = document.getElementById("hud-sensor");
 const stateOverlay = document.getElementById("state-overlay");
 const levelGrid = document.getElementById("level-grid");
 
@@ -78,6 +79,9 @@ const gameState = {
   particles: [],
   bonsai: { x: 0, y: 0, scale: 1 },
   sensor: { x: 0, y: 0, scale: 1, scanPhase: 0 },
+  sensors: [],
+  selectedSensorIndex: 1,
+  hoveredSensorIndex: -1,
   waves: [],
 };
 
@@ -93,13 +97,18 @@ function updateHud() {
   if (hudLevel) hudLevel.textContent = `Level ${level.id}: ${level.name}`;
   if (hudTime) hudTime.textContent = formatTime(gameState.levelTime);
   if (hudScore) hudScore.textContent = `Score: ${Math.floor(gameState.score)}`;
+  if (hudSensor && gameState.sensors[gameState.selectedSensorIndex]) {
+    const active = gameState.sensors[gameState.selectedSensorIndex];
+    const deg = Math.round(active.aimOffset);
+    hudSensor.textContent = `Sensor: ${active.id} (${deg >= 0 ? "+" : ""}${deg}°)`;
+  }
 }
 
 function setState(nextState) {
   gameState.mode = nextState;
 
   if (statusBadge) {
-    statusBadge.textContent = `Phase 4 · ${STATE_LABELS[nextState]}`;
+    statusBadge.textContent = `Phase 5 · ${STATE_LABELS[nextState]}`;
   }
 
   // Toggle HUD visibility
@@ -156,6 +165,37 @@ function buildLevelSelectCards() {
   });
 }
 
+function selectSensor(index) {
+  const count = gameState.sensors.length;
+  if (!count) return;
+  gameState.selectedSensorIndex = ((index % count) + count) % count;
+  updateHud();
+}
+
+function adjustSelectedSensor(delta) {
+  const s = gameState.sensors[gameState.selectedSensorIndex];
+  if (!s) return;
+  s.aimOffset = Math.max(-45, Math.min(45, s.aimOffset + delta));
+  updateHud();
+}
+
+function getSensorHitIndex(clientX, clientY) {
+  const rect = canvas.getBoundingClientRect();
+  const mx = clientX - rect.left;
+  const my = clientY - rect.top;
+
+  for (let i = 0; i < gameState.sensors.length; i++) {
+    const s = gameState.sensors[i];
+    const hitX = s.x;
+    const hitY = s.y - 122 * s.scale;
+    const dist = Math.hypot(mx - hitX, my - hitY);
+    if (dist <= 52 * s.scale) {
+      return i;
+    }
+  }
+  return -1;
+}
+
 function bindUIEvents() {
   // Main Menu
   document.getElementById("btn-start").addEventListener("click", () => startLevel(0));
@@ -190,17 +230,74 @@ function bindUIEvents() {
   document.getElementById("btn-over-levels").addEventListener("click", () => setState(GAME_STATES.LEVEL_SELECT));
   document.getElementById("btn-over-menu").addEventListener("click", () => setState(GAME_STATES.MAIN_MENU));
 
-  // Keyboard shortcuts
+  // Mouse controls for interactive radiant sensors
+  canvas.addEventListener("mousemove", (e) => {
+    if (gameState.mode !== GAME_STATES.PLAYING) {
+      gameState.hoveredSensorIndex = -1;
+      canvas.style.cursor = "default";
+      return;
+    }
+    const idx = getSensorHitIndex(e.clientX, e.clientY);
+    gameState.hoveredSensorIndex = idx;
+    canvas.style.cursor = idx >= 0 ? "pointer" : "default";
+  });
+
+  canvas.addEventListener("mouseleave", () => {
+    gameState.hoveredSensorIndex = -1;
+    canvas.style.cursor = "default";
+  });
+
+  canvas.addEventListener("click", (e) => {
+    if (gameState.mode !== GAME_STATES.PLAYING) return;
+    const idx = getSensorHitIndex(e.clientX, e.clientY);
+    if (idx >= 0) {
+      selectSensor(idx);
+    }
+  });
+
+  canvas.addEventListener(
+    "wheel",
+    (e) => {
+      if (gameState.mode !== GAME_STATES.PLAYING) return;
+      e.preventDefault();
+      adjustSelectedSensor(e.deltaY < 0 ? 4 : -4);
+    },
+    { passive: false }
+  );
+
+  // Keyboard controls
   window.addEventListener("keydown", (e) => {
     const key = e.key.toLowerCase();
+
     if (key === "escape" || key === "p") {
       if (gameState.mode === GAME_STATES.PLAYING) {
         setState(GAME_STATES.PAUSED);
       } else if (gameState.mode === GAME_STATES.PAUSED) {
         setState(GAME_STATES.PLAYING);
       }
-    } else if (key === "enter" && gameState.mode === GAME_STATES.MAIN_MENU) {
+      return;
+    }
+
+    if (key === "enter" && gameState.mode === GAME_STATES.MAIN_MENU) {
       startLevel(0);
+      return;
+    }
+
+    if (gameState.mode !== GAME_STATES.PLAYING) return;
+
+    if (key === "1" || key === "2" || key === "3") {
+      selectSensor(Number(key) - 1);
+    } else if (key === "tab") {
+      e.preventDefault();
+      selectSensor(gameState.selectedSensorIndex + (e.shiftKey ? -1 : 1));
+    } else if (key === "arrowleft" || key === "a") {
+      selectSensor(gameState.selectedSensorIndex - 1);
+    } else if (key === "arrowright" || key === "d") {
+      selectSensor(gameState.selectedSensorIndex + 1);
+    } else if (key === "arrowup" || key === "w") {
+      adjustSelectedSensor(4);
+    } else if (key === "arrowdown" || key === "s") {
+      adjustSelectedSensor(-4);
     }
   });
 }
@@ -250,6 +347,38 @@ function updateLayout() {
   gameState.sensor.x = width * 0.68;
   gameState.sensor.y = groundY;
   gameState.sensor.scale = scale;
+
+  // Preserve aim offsets across window resizes
+  const prevOffsets = gameState.sensors.map((s) => s.aimOffset);
+  gameState.sensors = [
+    {
+      id: "S1",
+      x: width * 0.19,
+      y: groundY,
+      scale: scale * 0.86,
+      facing: 1,
+      color: "244, 152, 130",
+      aimOffset: prevOffsets[0] ?? 8,
+    },
+    {
+      id: "S2",
+      x: width * 0.68,
+      y: groundY,
+      scale: scale,
+      facing: -1,
+      color: "244, 198, 130",
+      aimOffset: prevOffsets[1] ?? 0,
+    },
+    {
+      id: "S3",
+      x: width * 0.86,
+      y: groundY - 42 * scale,
+      scale: scale * 0.78,
+      facing: -1,
+      color: "127, 209, 168",
+      aimOffset: prevOffsets[2] ?? -10,
+    },
+  ];
 }
 
 function drawPlatform(targetCtx, x, y, w, h, topColor = "#5e4637", sideColor = "#3d2d23") {
@@ -685,96 +814,129 @@ function renderBonsai() {
 }
 
 function renderBolometer() {
-  const { bonsai, sensor } = gameState;
-  const { x, y, scale, scanPhase } = sensor;
+  const { bonsai, sensor, sensors, selectedSensorIndex, hoveredSensorIndex } = gameState;
+  const list = sensors.length ? sensors : [{ id: "S2", x: sensor.x, y: sensor.y, scale: sensor.scale, facing: -1, color: "244, 198, 130", aimOffset: 0 }];
 
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.scale(scale, scale);
+  for (let idx = 0; idx < list.length; idx++) {
+    const s = list[idx];
+    const isSelected = idx === selectedSensorIndex;
+    const isHovered = idx === hoveredSensorIndex;
+    const { x, y, scale, facing, color, aimOffset } = s;
 
-  // Ground shadow
-  ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
-  ctx.beginPath();
-  ctx.ellipse(0, 4, 46, 8, 0, 0, Math.PI * 2);
-  ctx.fill();
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(scale, scale);
 
-  // Base plate
-  ctx.fillStyle = "#2b3835";
-  ctx.beginPath();
-  ctx.roundRect(-36, -16, 72, 16, 4);
-  ctx.fill();
+    // Highlight ring behind selected or hovered sensor
+    if (isSelected || isHovered) {
+      const pulse = isSelected ? 1 + Math.sin(gameState.elapsed * 4) * 0.06 : 1;
+      ctx.save();
+      ctx.translate(0, -138);
+      ctx.beginPath();
+      ctx.arc(0, 0, 56 * pulse, 0, Math.PI * 2);
+      ctx.strokeStyle = isSelected
+        ? `rgba(${color}, 0.85)`
+        : `rgba(${color}, 0.38)`;
+      ctx.lineWidth = isSelected ? 2.8 : 1.8;
+      ctx.setLineDash(isSelected ? [8, 5] : [4, 6]);
+      ctx.stroke();
+      ctx.restore();
+    }
 
-  // Vertical stand
-  ctx.fillStyle = "#485d58";
-  ctx.fillRect(-7, -132, 14, 118);
+    // Ground shadow
+    ctx.fillStyle = "rgba(0, 0, 0, 0.32)";
+    ctx.beginPath();
+    ctx.ellipse(0, 4, 42, 7, 0, 0, Math.PI * 2);
+    ctx.fill();
 
-  // Sensor head housing
-  ctx.fillStyle = "#22302d";
-  ctx.strokeStyle = "#5c7d74";
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.roundRect(-42, -166, 84, 48, 8);
-  ctx.fill();
-  ctx.stroke();
+    // Base plate & stand
+    ctx.fillStyle = "#2b3835";
+    ctx.beginPath();
+    ctx.roundRect(-34, -14, 68, 14, 4);
+    ctx.fill();
+    ctx.fillStyle = "#485d58";
+    ctx.fillRect(-6, -126, 12, 114);
 
-  // Thermal aperture / lens facing left toward the bonsai
-  ctx.fillStyle = "#121a18";
-  ctx.beginPath();
-  ctx.arc(-32, -142, 13, 0, Math.PI * 2);
-  ctx.fill();
+    // Flip head horizontally when facing right
+    ctx.save();
+    ctx.translate(0, -138);
+    ctx.scale(facing, 1);
 
-  const lensPulse = 0.55 + Math.sin(gameState.elapsed * 3.2) * 0.35;
-  ctx.fillStyle = `rgba(244, 198, 130, ${lensPulse})`;
-  ctx.beginPath();
-  ctx.arc(-32, -142, 6.5, 0, Math.PI * 2);
-  ctx.fill();
+    // Sensor head housing
+    ctx.fillStyle = "#22302d";
+    ctx.strokeStyle = isSelected ? `rgb(${color})` : isHovered ? "#8ec9b2" : "#5c7d74";
+    ctx.lineWidth = isSelected ? 2.6 : 1.8;
+    ctx.beginPath();
+    ctx.roundRect(-40, -24, 80, 48, 8);
+    ctx.fill();
+    ctx.stroke();
 
-  // Mini readout screen on sensor body
-  ctx.fillStyle = "#0e1915";
-  ctx.beginPath();
-  ctx.roundRect(-8, -156, 38, 28, 4);
-  ctx.fill();
+    // Thermal aperture / lens
+    ctx.fillStyle = "#121a18";
+    ctx.beginPath();
+    ctx.arc(-30, 0, 12, 0, Math.PI * 2);
+    ctx.fill();
 
-  // Animated mini waveform inside readout screen
-  ctx.strokeStyle = "#7fd1a8";
-  ctx.lineWidth = 1.6;
-  ctx.beginPath();
-  for (let i = 0; i <= 30; i += 3) {
-    const wx = -4 + i;
-    const wy = -142 + Math.sin(scanPhase * 2 + i * 0.35) * 6;
-    if (i === 0) ctx.moveTo(wx, wy);
-    else ctx.lineTo(wx, wy);
+    const lensPulse = (isSelected ? 0.72 : 0.45) + Math.sin(gameState.elapsed * 3.2 + idx) * 0.25;
+    ctx.fillStyle = `rgba(${color}, ${lensPulse})`;
+    ctx.beginPath();
+    ctx.arc(-30, 0, 6.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Mini readout screen
+    ctx.fillStyle = "#0e1915";
+    ctx.beginPath();
+    ctx.roundRect(-8, -14, 38, 28, 4);
+    ctx.fill();
+
+    ctx.strokeStyle = isSelected ? `rgb(${color})` : "#7fd1a8";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    for (let i = 0; i <= 30; i += 3) {
+      const wx = -4 + i;
+      const wy = Math.sin(sensor.scanPhase * 2 + i * 0.35 + idx) * 6;
+      if (i === 0) ctx.moveTo(wx, wy);
+      else ctx.lineTo(wx, wy);
+    }
+    ctx.stroke();
+
+    // Status LED
+    ctx.fillStyle = isSelected ? `rgb(${color})` : "#7fd1a8";
+    ctx.beginPath();
+    ctx.arc(31, -14, 3, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+
+    // Sensor ID badge above head
+    ctx.font = "600 11px system-ui, -apple-system, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillStyle = isSelected ? `rgb(${color})` : "rgba(230, 242, 236, 0.7)";
+    ctx.fillText(isSelected ? `${s.id} · ACTIVE` : s.id, 0, -172);
+
+    ctx.restore();
+
+    // Scanning beam directed toward bonsai canopy (affected by user's aimOffset)
+    const beamStartX = x + facing * 32 * scale;
+    const beamStartY = y - 138 * scale;
+    const targetX = bonsai.x + 8 * bonsai.scale;
+    const targetY = bonsai.y - (176 + aimOffset * 1.6 + Math.sin(sensor.scanPhase + idx) * 8) * bonsai.scale;
+
+    const beamGrad = ctx.createLinearGradient(beamStartX, beamStartY, targetX, targetY);
+    beamGrad.addColorStop(0, `rgba(${color}, ${isSelected ? 0.34 : 0.14})`);
+    beamGrad.addColorStop(1, `rgba(${color}, 0.0)`);
+
+    ctx.save();
+    ctx.fillStyle = beamGrad;
+    ctx.beginPath();
+    ctx.moveTo(beamStartX, beamStartY - 4 * scale);
+    ctx.lineTo(beamStartX, beamStartY + 4 * scale);
+    ctx.lineTo(targetX, targetY + (isSelected ? 30 : 20) * scale);
+    ctx.lineTo(targetX, targetY - (isSelected ? 30 : 20) * scale);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
   }
-  ctx.stroke();
-
-  // Status LED
-  ctx.fillStyle = "#7fd1a8";
-  ctx.beginPath();
-  ctx.arc(32, -156, 3, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.restore();
-
-  // Faint scanning beam toward the bonsai canopy
-  const beamStartX = x - 34 * scale;
-  const beamStartY = y - 142 * scale;
-  const targetX = bonsai.x + 12 * bonsai.scale;
-  const targetY = bonsai.y - (176 + Math.sin(scanPhase) * 18) * bonsai.scale;
-
-  const beamGrad = ctx.createLinearGradient(beamStartX, beamStartY, targetX, targetY);
-  beamGrad.addColorStop(0, "rgba(244, 198, 130, 0.24)");
-  beamGrad.addColorStop(1, "rgba(244, 198, 130, 0.0)");
-
-  ctx.save();
-  ctx.fillStyle = beamGrad;
-  ctx.beginPath();
-  ctx.moveTo(beamStartX, beamStartY - 5 * scale);
-  ctx.lineTo(beamStartX, beamStartY + 5 * scale);
-  ctx.lineTo(targetX, targetY + 26 * scale);
-  ctx.lineTo(targetX, targetY - 26 * scale);
-  ctx.closePath();
-  ctx.fill();
-  ctx.restore();
 }
 
 function render() {
