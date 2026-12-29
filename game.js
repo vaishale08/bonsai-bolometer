@@ -120,6 +120,7 @@ const gameState = {
   isDetectingHeat: false,
   overgrownBranches: [],
   hoveredBranchIndex: -1,
+  branchKnots: [],
   waves: [],
 };
 
@@ -128,6 +129,13 @@ function formatTime(seconds) {
   const mins = String(Math.floor(total / 60)).padStart(2, "0");
   const secs = String(total % 60).padStart(2, "0");
   return `${mins}:${secs}`;
+}
+
+function generateBranchKnots() {
+  gameState.branchKnots = [
+    { id: 1, ox: -14, oy: -98, r: 12, hitIntensity: 0 },
+    { id: 2, ox: 26, oy: -132, r: 11, hitIntensity: 0 },
+  ];
 }
 
 function generateOvergrownBranches() {
@@ -198,7 +206,7 @@ function setState(nextState) {
   gameState.mode = nextState;
 
   if (statusBadge) {
-    statusBadge.textContent = `Phase 10 · ${STATE_LABELS[nextState]}`;
+    statusBadge.textContent = `Phase 11 · ${STATE_LABELS[nextState]}`;
   }
 
   // Toggle HUD visibility
@@ -240,6 +248,7 @@ function startLevel(index) {
   gameState.score = 0;
   generateHeatSources(gameState.currentLevelIndex);
   generateOvergrownBranches();
+  generateBranchKnots();
   setState(GAME_STATES.PLAYING);
 }
 
@@ -301,9 +310,9 @@ function getBonsaiCanopyColliders() {
   const { x, y, scale } = gameState.bonsai;
   const sway = Math.sin(gameState.elapsed * 1.35) * 4;
   const list = [
-    { cx: x + (-74 + sway * 0.65) * scale, cy: y - 148 * scale, r: 34 * scale },
-    { cx: x + (74 + sway * 0.65) * scale, cy: y - 162 * scale, r: 30 * scale },
-    { cx: x + (8 + sway * 0.85) * scale, cy: y - 188 * scale, r: 44 * scale },
+    { cx: x + (-74 + sway * 0.65) * scale, cy: y - 148 * scale, r: 34 * scale, kind: "canopy" },
+    { cx: x + (74 + sway * 0.65) * scale, cy: y - 162 * scale, r: 30 * scale, kind: "canopy" },
+    { cx: x + (8 + sway * 0.85) * scale, cy: y - 188 * scale, r: 44 * scale, kind: "canopy" },
   ];
 
   // Unpruned overgrown branches also block radiant energy pathways
@@ -314,8 +323,21 @@ function getBonsaiCanopyColliders() {
         cx: x + (b.ox + sway * 0.7) * scale,
         cy: y + b.oy * scale,
         r: b.r * scale,
+        kind: "branch",
       });
     }
+  }
+
+  // Permanent branch-knot obstacles along trunk & branches
+  for (let i = 0; i < gameState.branchKnots.length; i++) {
+    const k = gameState.branchKnots[i];
+    list.push({
+      cx: x + k.ox * scale,
+      cy: y + k.oy * scale,
+      r: k.r * scale,
+      kind: "knot",
+      knotIndex: i,
+    });
   }
   return list;
 }
@@ -324,6 +346,8 @@ function castBeamToCanopy(startX, startY, dirX, dirY, maxDist) {
   const colliders = getBonsaiCanopyColliders();
   let closestT = maxDist;
   let hit = false;
+  let hitKind = null;
+  let knotIndex = -1;
 
   for (let i = 0; i < colliders.length; i++) {
     const c = colliders[i];
@@ -337,12 +361,16 @@ function castBeamToCanopy(startX, startY, dirX, dirY, maxDist) {
       if (t > 0 && t < closestT) {
         closestT = t;
         hit = true;
+        hitKind = c.kind;
+        knotIndex = c.knotIndex ?? -1;
       }
     }
   }
 
   return {
     hit,
+    hitKind,
+    knotIndex,
     distance: closestT,
     endX: startX + dirX * closestT,
     endY: startY + dirY * closestT,
@@ -873,8 +901,15 @@ function update(dt) {
       adjustSelectedSensor(-rotSpeed * dt);
     }
 
-    // Decay beam activation flashes and award bonus score for active canopy hits
+    // Decay beam activation flashes & branch-knot hit glow
     gameState.isDetectingHeat = false;
+    for (let k = 0; k < gameState.branchKnots.length; k++) {
+      gameState.branchKnots[k].hitIntensity = Math.max(
+        0,
+        gameState.branchKnots[k].hitIntensity - dt * 3
+      );
+    }
+
     for (let i = 0; i < gameState.sensors.length; i++) {
       const s = gameState.sensors[i];
       if (s.activationFlash > 0) {
@@ -887,8 +922,11 @@ function update(dt) {
         const dirY = Math.sin(beamAngle);
         const startX = s.x + dirX * 32 * s.scale;
         const startY = s.y - 138 * s.scale + dirY * 32 * s.scale;
-        const beamLen = castBeamToCanopy(startX, startY, dirX, dirY, gameState.width).distance;
-        if (beamLen < gameState.width) {
+        const hitInfo = castBeamToCanopy(startX, startY, dirX, dirY, gameState.width);
+        const beamLen = hitInfo.distance;
+        if (hitInfo.hitKind === "knot" && hitInfo.knotIndex >= 0) {
+          gameState.branchKnots[hitInfo.knotIndex].hitIntensity = 1;
+        } else if (beamLen < gameState.width) {
           gameState.score += dt * 15;
         }
 
@@ -1096,6 +1134,31 @@ function renderBonsai() {
     ctx.beginPath();
     ctx.arc(bx, by, b.r, 0, Math.PI * 2);
     ctx.fill();
+    ctx.stroke();
+  }
+
+  // Permanent branch-knot obstacles along trunk & secondary branches
+  for (let i = 0; i < gameState.branchKnots.length; i++) {
+    const k = gameState.branchKnots[i];
+    const glow = k.hitIntensity;
+
+    ctx.fillStyle = glow > 0.05 ? "#6e3d28" : "#3b291f";
+    ctx.strokeStyle = glow > 0.05
+      ? `rgba(255, 130, 82, ${0.4 + glow * 0.6})`
+      : "#251912";
+    ctx.lineWidth = glow > 0.05 ? 2.8 : 2;
+    ctx.beginPath();
+    ctx.arc(k.ox, k.oy, k.r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Inner wood-ring swirl
+    ctx.strokeStyle = glow > 0.05
+      ? `rgba(255, 198, 128, ${0.35 + glow * 0.55})`
+      : "rgba(92, 66, 52, 0.6)";
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(k.ox, k.oy, k.r * 0.52, 0, Math.PI * 2);
     ctx.stroke();
   }
 
@@ -1402,6 +1465,7 @@ function init() {
   bindUIEvents();
   generateHeatSources(0);
   generateOvergrownBranches();
+  generateBranchKnots();
   setState(GAME_STATES.MAIN_MENU);
 
   window.addEventListener("resize", resizeCanvas);
