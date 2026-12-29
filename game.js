@@ -69,8 +69,10 @@ const hudOverlay = document.getElementById("hud-overlay");
 const hudLevel = document.getElementById("hud-level");
 const hudTime = document.getElementById("hud-time");
 const hudScore = document.getElementById("hud-score");
+const hudEnergy = document.getElementById("hud-energy");
 const hudSources = document.getElementById("hud-sources");
 const hudSensor = document.getElementById("hud-sensor");
+const btnPowerCycle = document.getElementById("btn-power-cycle");
 const detectionBarFill = document.getElementById("detection-bar-fill");
 const stateOverlay = document.getElementById("state-overlay");
 const levelGrid = document.getElementById("level-grid");
@@ -96,6 +98,8 @@ const gameState = {
   currentLevelIndex: 0,
   levelTime: 0,
   score: 0,
+  energy: 100,
+  maxEnergy: 100,
   width: 0,
   height: 0,
   dpr: 1,
@@ -183,6 +187,11 @@ function updateHud() {
   if (hudLevel) hudLevel.textContent = `Level ${level.id}: ${level.name}`;
   if (hudTime) hudTime.textContent = formatTime(gameState.levelTime);
   if (hudScore) hudScore.textContent = `Score: ${Math.floor(gameState.score)}`;
+  if (hudEnergy) {
+    const pct = Math.round((gameState.energy / gameState.maxEnergy) * 100);
+    hudEnergy.textContent = `Energy: ${pct}%`;
+    hudEnergy.classList.toggle("detecting", pct <= 25);
+  }
   if (hudSources) {
     const total = gameState.heatSources.length;
     const found = gameState.heatSources.filter((h) => h.discovered).length;
@@ -199,6 +208,9 @@ function updateHud() {
     const active = gameState.sensors[gameState.selectedSensorIndex];
     const deg = Math.round(active.aimOffset);
     hudSensor.textContent = `Sensor: ${active.id} (${deg >= 0 ? "+" : ""}${deg}°)`;
+    if (btnPowerCycle) {
+      btnPowerCycle.textContent = `Power: ${Math.round((active.power ?? 1) * 100)}%`;
+    }
   }
 }
 
@@ -206,7 +218,7 @@ function setState(nextState) {
   gameState.mode = nextState;
 
   if (statusBadge) {
-    statusBadge.textContent = `Phase 11 · ${STATE_LABELS[nextState]}`;
+    statusBadge.textContent = `Phase 12 · ${STATE_LABELS[nextState]}`;
   }
 
   // Toggle HUD visibility
@@ -246,6 +258,7 @@ function startLevel(index) {
   gameState.currentLevelIndex = Math.max(0, Math.min(index, LEVELS.length - 1));
   gameState.levelTime = 0;
   gameState.score = 0;
+  gameState.energy = gameState.maxEnergy;
   generateHeatSources(gameState.currentLevelIndex);
   generateOvergrownBranches();
   generateBranchKnots();
@@ -297,9 +310,22 @@ function getSensorHitIndex(clientX, clientY) {
   return -1;
 }
 
+function cycleSelectedPower(direction = 1) {
+  const s = gameState.sensors[gameState.selectedSensorIndex];
+  if (!s) return;
+  const levels = [0.5, 1.0, 1.5];
+  const currentIdx = levels.indexOf(s.power ?? 1.0);
+  const nextIdx = ((currentIdx === -1 ? 1 : currentIdx) + direction + levels.length) % levels.length;
+  s.power = levels[nextIdx];
+  updateHud();
+}
+
 function toggleSelectedBeam() {
   const s = gameState.sensors[gameState.selectedSensorIndex];
   if (!s) return;
+  if (!s.beamActive && gameState.energy <= 2) {
+    return;
+  }
   s.beamActive = !s.beamActive;
   if (s.beamActive) {
     s.activationFlash = 1.0;
@@ -391,6 +417,7 @@ function bindUIEvents() {
   document.getElementById("btn-level-back").addEventListener("click", () => setState(GAME_STATES.MAIN_MENU));
 
   // Playing HUD
+  if (btnPowerCycle) btnPowerCycle.addEventListener("click", () => cycleSelectedPower(1));
   document.getElementById("btn-fire-beam").addEventListener("click", toggleSelectedBeam);
   document.getElementById("btn-pause").addEventListener("click", () => setState(GAME_STATES.PAUSED));
   document.getElementById("btn-hud-complete").addEventListener("click", () => setState(GAME_STATES.LEVEL_COMPLETE));
@@ -519,6 +546,10 @@ function bindUIEvents() {
     } else if (key === " ") {
       e.preventDefault();
       toggleSelectedBeam();
+    } else if (key === "[") {
+      cycleSelectedPower(-1);
+    } else if (key === "]") {
+      cycleSelectedPower(1);
     }
   });
 
@@ -586,6 +617,7 @@ function updateLayout() {
       aimOffset: prev[0]?.aimOffset ?? 8,
       beamActive: prev[0]?.beamActive ?? false,
       activationFlash: prev[0]?.activationFlash ?? 0,
+      power: prev[0]?.power ?? 1.0,
     },
     {
       id: "S2",
@@ -597,6 +629,7 @@ function updateLayout() {
       aimOffset: prev[1]?.aimOffset ?? 0,
       beamActive: prev[1]?.beamActive ?? true,
       activationFlash: prev[1]?.activationFlash ?? 0,
+      power: prev[1]?.power ?? 1.0,
     },
     {
       id: "S3",
@@ -608,6 +641,7 @@ function updateLayout() {
       aimOffset: prev[2]?.aimOffset ?? -10,
       beamActive: prev[2]?.beamActive ?? false,
       activationFlash: prev[2]?.activationFlash ?? 0,
+      power: prev[2]?.power ?? 1.0,
     },
   ];
 }
@@ -901,6 +935,24 @@ function update(dt) {
       adjustSelectedSensor(-rotSpeed * dt);
     }
 
+    // Energy supply drain & passive regeneration
+    let totalDrain = 0;
+    for (let i = 0; i < gameState.sensors.length; i++) {
+      if (gameState.sensors[i].beamActive) {
+        totalDrain += 4.5 * (gameState.sensors[i].power ?? 1.0);
+      }
+    }
+    const regenRate = 5.5;
+    gameState.energy = Math.max(
+      0,
+      Math.min(gameState.maxEnergy, gameState.energy + (regenRate - totalDrain) * dt)
+    );
+    if (gameState.energy <= 0) {
+      for (let i = 0; i < gameState.sensors.length; i++) {
+        gameState.sensors[i].beamActive = false;
+      }
+    }
+
     // Decay beam activation flashes & branch-knot hit glow
     gameState.isDetectingHeat = false;
     for (let k = 0; k < gameState.branchKnots.length; k++) {
@@ -944,7 +996,8 @@ function update(dt) {
               if (!h.discovered) {
                 gameState.isDetectingHeat = true;
               }
-              h.reveal = Math.min(1, h.reveal + dt * 1.4);
+              const powerBoost = s.power ?? 1.0;
+              h.reveal = Math.min(1, h.reveal + dt * 1.4 * powerBoost);
               if (!h.discovered && h.reveal >= 1) {
                 h.discovered = true;
                 gameState.score += 50;
@@ -1284,9 +1337,10 @@ function renderBolometer() {
       ctx.save();
       ctx.globalCompositeOperation = "lighter";
 
-      // Outer glowing energy aura
+      // Outer glowing energy aura (scaled by allocated sensor power)
+      const pScale = 0.75 + (s.power ?? 1.0) * 0.35;
       ctx.strokeStyle = `rgba(${color}, ${isSelected ? 0.38 : 0.24})`;
-      ctx.lineWidth = (isSelected ? 16 : 11) * scale * pulse;
+      ctx.lineWidth = (isSelected ? 16 : 11) * scale * pulse * pScale;
       ctx.lineCap = "round";
       ctx.beginPath();
       ctx.moveTo(beamStartX, beamStartY);
