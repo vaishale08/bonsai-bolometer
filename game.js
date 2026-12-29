@@ -82,6 +82,8 @@ const gameState = {
   sensors: [],
   selectedSensorIndex: 1,
   hoveredSensorIndex: -1,
+  isDraggingAim: false,
+  keysHeld: new Set(),
   waves: [],
 };
 
@@ -108,7 +110,7 @@ function setState(nextState) {
   gameState.mode = nextState;
 
   if (statusBadge) {
-    statusBadge.textContent = `Phase 5 · ${STATE_LABELS[nextState]}`;
+    statusBadge.textContent = `Phase 6 · ${STATE_LABELS[nextState]}`;
   }
 
   // Toggle HUD visibility
@@ -230,29 +232,59 @@ function bindUIEvents() {
   document.getElementById("btn-over-levels").addEventListener("click", () => setState(GAME_STATES.LEVEL_SELECT));
   document.getElementById("btn-over-menu").addEventListener("click", () => setState(GAME_STATES.MAIN_MENU));
 
-  // Mouse controls for interactive radiant sensors
+  // Mouse controls for interactive radiant sensor selection & rotation aiming
+  function aimSelectedToward(clientX, clientY) {
+    const s = gameState.sensors[gameState.selectedSensorIndex];
+    if (!s) return;
+    const rect = canvas.getBoundingClientRect();
+    const mx = clientX - rect.left;
+    const my = clientY - rect.top;
+    const pivotX = s.x;
+    const pivotY = s.y - 138 * s.scale;
+    const dx = mx - pivotX;
+    const dy = my - pivotY;
+    // Compute tilt angle relative to the sensor's forward horizontal direction
+    const forwardX = s.facing * dx;
+    if (Math.abs(forwardX) < 10) return;
+    const deg = (Math.atan2(-dy, Math.abs(forwardX)) * 180) / Math.PI;
+    s.aimOffset = Math.max(-45, Math.min(45, deg));
+    updateHud();
+  }
+
+  canvas.addEventListener("mousedown", (e) => {
+    if (gameState.mode !== GAME_STATES.PLAYING) return;
+    const idx = getSensorHitIndex(e.clientX, e.clientY);
+    if (idx >= 0) {
+      selectSensor(idx);
+    } else {
+      gameState.isDraggingAim = true;
+      aimSelectedToward(e.clientX, e.clientY);
+    }
+  });
+
+  window.addEventListener("mouseup", () => {
+    gameState.isDraggingAim = false;
+  });
+
   canvas.addEventListener("mousemove", (e) => {
     if (gameState.mode !== GAME_STATES.PLAYING) {
       gameState.hoveredSensorIndex = -1;
       canvas.style.cursor = "default";
       return;
     }
+    if (gameState.isDraggingAim) {
+      aimSelectedToward(e.clientX, e.clientY);
+      canvas.style.cursor = "crosshair";
+      return;
+    }
     const idx = getSensorHitIndex(e.clientX, e.clientY);
     gameState.hoveredSensorIndex = idx;
-    canvas.style.cursor = idx >= 0 ? "pointer" : "default";
+    canvas.style.cursor = idx >= 0 ? "pointer" : "crosshair";
   });
 
   canvas.addEventListener("mouseleave", () => {
     gameState.hoveredSensorIndex = -1;
     canvas.style.cursor = "default";
-  });
-
-  canvas.addEventListener("click", (e) => {
-    if (gameState.mode !== GAME_STATES.PLAYING) return;
-    const idx = getSensorHitIndex(e.clientX, e.clientY);
-    if (idx >= 0) {
-      selectSensor(idx);
-    }
   });
 
   canvas.addEventListener(
@@ -265,9 +297,10 @@ function bindUIEvents() {
     { passive: false }
   );
 
-  // Keyboard controls
+  // Keyboard controls (discrete selection + held smooth rotation)
   window.addEventListener("keydown", (e) => {
     const key = e.key.toLowerCase();
+    gameState.keysHeld.add(key);
 
     if (key === "escape" || key === "p") {
       if (gameState.mode === GAME_STATES.PLAYING) {
@@ -294,11 +327,11 @@ function bindUIEvents() {
       selectSensor(gameState.selectedSensorIndex - 1);
     } else if (key === "arrowright" || key === "d") {
       selectSensor(gameState.selectedSensorIndex + 1);
-    } else if (key === "arrowup" || key === "w") {
-      adjustSelectedSensor(4);
-    } else if (key === "arrowdown" || key === "s") {
-      adjustSelectedSensor(-4);
     }
+  });
+
+  window.addEventListener("keyup", (e) => {
+    gameState.keysHeld.delete(e.key.toLowerCase());
   });
 }
 
@@ -657,10 +690,19 @@ function update(dt) {
   gameState.elapsed += dt;
   gameState.sensor.scanPhase += dt * 1.4;
 
-  // Advance active level timer and passive placeholder score only during PLAYING
+  // Advance active level timer, smooth keyboard sensor rotation, and placeholder score during PLAYING
   if (gameState.mode === GAME_STATES.PLAYING) {
     gameState.levelTime += dt;
     gameState.score += dt * 10;
+
+    const rotSpeed = 52; // degrees per second
+    if (gameState.keysHeld.has("arrowup") || gameState.keysHeld.has("w") || gameState.keysHeld.has("q")) {
+      adjustSelectedSensor(rotSpeed * dt);
+    }
+    if (gameState.keysHeld.has("arrowdown") || gameState.keysHeld.has("s") || gameState.keysHeld.has("e")) {
+      adjustSelectedSensor(-rotSpeed * dt);
+    }
+
     updateHud();
   }
 
@@ -857,10 +899,12 @@ function renderBolometer() {
     ctx.fillStyle = "#485d58";
     ctx.fillRect(-6, -126, 12, 114);
 
-    // Flip head horizontally when facing right
+    // Flip head horizontally when facing right, then physically rotate by aimOffset
+    const tiltRad = (aimOffset * Math.PI) / 180;
     ctx.save();
     ctx.translate(0, -138);
     ctx.scale(facing, 1);
+    ctx.rotate(tiltRad);
 
     // Sensor head housing
     ctx.fillStyle = "#22302d";
@@ -916,23 +960,28 @@ function renderBolometer() {
 
     ctx.restore();
 
-    // Scanning beam directed toward bonsai canopy (affected by user's aimOffset)
-    const beamStartX = x + facing * 32 * scale;
-    const beamStartY = y - 138 * scale;
-    const targetX = bonsai.x + 8 * bonsai.scale;
-    const targetY = bonsai.y - (176 + aimOffset * 1.6 + Math.sin(sensor.scanPhase + idx) * 8) * bonsai.scale;
+    // Radiant scanning beam aligned to the rotated sensor head angle
+    const beamAngle = facing === 1 ? -tiltRad : Math.PI + tiltRad;
+    const beamStartX = x + Math.cos(beamAngle) * 32 * scale;
+    const beamStartY = y - 138 * scale + Math.sin(beamAngle) * 32 * scale;
+    const beamLength = Math.hypot(bonsai.x - x, bonsai.y - 172 * bonsai.scale - (y - 138 * scale));
+    const targetX = beamStartX + Math.cos(beamAngle) * beamLength;
+    const targetY = beamStartY + Math.sin(beamAngle) * beamLength;
+    const perpX = -Math.sin(beamAngle);
+    const perpY = Math.cos(beamAngle);
+    const spread = (isSelected ? 30 : 20) * scale;
 
     const beamGrad = ctx.createLinearGradient(beamStartX, beamStartY, targetX, targetY);
-    beamGrad.addColorStop(0, `rgba(${color}, ${isSelected ? 0.34 : 0.14})`);
+    beamGrad.addColorStop(0, `rgba(${color}, ${isSelected ? 0.36 : 0.14})`);
     beamGrad.addColorStop(1, `rgba(${color}, 0.0)`);
 
     ctx.save();
     ctx.fillStyle = beamGrad;
     ctx.beginPath();
-    ctx.moveTo(beamStartX, beamStartY - 4 * scale);
-    ctx.lineTo(beamStartX, beamStartY + 4 * scale);
-    ctx.lineTo(targetX, targetY + (isSelected ? 30 : 20) * scale);
-    ctx.lineTo(targetX, targetY - (isSelected ? 30 : 20) * scale);
+    ctx.moveTo(beamStartX - perpX * 4 * scale, beamStartY - perpY * 4 * scale);
+    ctx.lineTo(beamStartX + perpX * 4 * scale, beamStartY + perpY * 4 * scale);
+    ctx.lineTo(targetX + perpX * spread, targetY + perpY * spread);
+    ctx.lineTo(targetX - perpX * spread, targetY - perpY * spread);
     ctx.closePath();
     ctx.fill();
     ctx.restore();
