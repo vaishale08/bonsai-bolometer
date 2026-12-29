@@ -1,11 +1,55 @@
-// Bonsai Bolometer — Phase 2: Canvas Rendering
-// Layered background caching, game object rendering, smooth animation,
-// particle pooling, and throttled frame-performance metrics.
+// Bonsai Bolometer — Phase 3: Game State Management
+// Adds Main Menu, Instructions, Level Selection, Playing, Paused,
+// Level Completed, and Game Over states over the Phase 2 canvas renderer.
+
+const GAME_STATES = {
+  MAIN_MENU: "MAIN_MENU",
+  INSTRUCTIONS: "INSTRUCTIONS",
+  LEVEL_SELECT: "LEVEL_SELECT",
+  PLAYING: "PLAYING",
+  PAUSED: "PAUSED",
+  LEVEL_COMPLETE: "LEVEL_COMPLETE",
+  GAME_OVER: "GAME_OVER",
+};
+
+const STATE_LABELS = {
+  [GAME_STATES.MAIN_MENU]: "Main Menu",
+  [GAME_STATES.INSTRUCTIONS]: "Instructions",
+  [GAME_STATES.LEVEL_SELECT]: "Level Select",
+  [GAME_STATES.PLAYING]: "Playing",
+  [GAME_STATES.PAUSED]: "Paused",
+  [GAME_STATES.LEVEL_COMPLETE]: "Level Completed",
+  [GAME_STATES.GAME_OVER]: "Game Over",
+};
+
+const LEVELS = [
+  { id: 1, name: "Sprout", difficulty: "Calm", targetScore: 100 },
+  { id: 2, name: "Canopy", difficulty: "Moderate", targetScore: 250 },
+  { id: 3, name: "Zenith", difficulty: "Intense", targetScore: 400 },
+];
 
 const canvas = document.getElementById("game-canvas");
 const ctx = canvas.getContext("2d");
 const fpsCounter = document.getElementById("fps-counter");
 const canvasSizeLabel = document.getElementById("canvas-size");
+const statusBadge = document.getElementById("status-badge");
+
+// Overlay & HUD elements
+const hudOverlay = document.getElementById("hud-overlay");
+const hudLevel = document.getElementById("hud-level");
+const hudTime = document.getElementById("hud-time");
+const hudScore = document.getElementById("hud-score");
+const stateOverlay = document.getElementById("state-overlay");
+const levelGrid = document.getElementById("level-grid");
+
+const screens = {
+  [GAME_STATES.MAIN_MENU]: document.getElementById("screen-main-menu"),
+  [GAME_STATES.INSTRUCTIONS]: document.getElementById("screen-instructions"),
+  [GAME_STATES.LEVEL_SELECT]: document.getElementById("screen-level-select"),
+  [GAME_STATES.PAUSED]: document.getElementById("screen-paused"),
+  [GAME_STATES.LEVEL_COMPLETE]: document.getElementById("screen-level-complete"),
+  [GAME_STATES.GAME_OVER]: document.getElementById("screen-game-over"),
+};
 
 // Offscreen canvas for caching static background layers (performance)
 const bgCache = document.createElement("canvas");
@@ -15,6 +59,10 @@ const PARTICLE_COUNT = 28;
 const MAX_DT = 0.05; // Clamp delta time for smooth animation across tab switches
 
 const gameState = {
+  mode: GAME_STATES.MAIN_MENU,
+  currentLevelIndex: 0,
+  levelTime: 0,
+  score: 0,
   width: 0,
   height: 0,
   dpr: 1,
@@ -32,6 +80,130 @@ const gameState = {
   sensor: { x: 0, y: 0, scale: 1, scanPhase: 0 },
   waves: [],
 };
+
+function formatTime(seconds) {
+  const total = Math.max(0, Math.floor(seconds));
+  const mins = String(Math.floor(total / 60)).padStart(2, "0");
+  const secs = String(total % 60).padStart(2, "0");
+  return `${mins}:${secs}`;
+}
+
+function updateHud() {
+  const level = LEVELS[gameState.currentLevelIndex];
+  if (hudLevel) hudLevel.textContent = `Level ${level.id}: ${level.name}`;
+  if (hudTime) hudTime.textContent = formatTime(gameState.levelTime);
+  if (hudScore) hudScore.textContent = `Score: ${Math.floor(gameState.score)}`;
+}
+
+function setState(nextState) {
+  gameState.mode = nextState;
+
+  if (statusBadge) {
+    statusBadge.textContent = `Phase 3 · ${STATE_LABELS[nextState]}`;
+  }
+
+  // Toggle HUD visibility
+  const isPlaying = nextState === GAME_STATES.PLAYING;
+  hudOverlay.classList.toggle("hidden", !isPlaying);
+  stateOverlay.classList.toggle("hidden", isPlaying);
+
+  // Show only the matching screen panel
+  Object.entries(screens).forEach(([stateKey, panel]) => {
+    if (panel) {
+      panel.classList.toggle("hidden", stateKey !== nextState);
+    }
+  });
+
+  if (nextState === GAME_STATES.LEVEL_COMPLETE) {
+    const level = LEVELS[gameState.currentLevelIndex];
+    const hasNext = gameState.currentLevelIndex < LEVELS.length - 1;
+    document.getElementById("complete-summary").textContent =
+      `Level ${level.id} (${level.name}) thermal balance achieved.`;
+    document.getElementById("complete-time").textContent = formatTime(gameState.levelTime);
+    document.getElementById("complete-score").textContent = String(Math.floor(gameState.score));
+    document.getElementById("btn-next-level").classList.toggle("hidden", !hasNext);
+  }
+
+  if (nextState === GAME_STATES.GAME_OVER) {
+    const level = LEVELS[gameState.currentLevelIndex];
+    document.getElementById("gameover-summary").textContent =
+      `Thermal balance lost on Level ${level.id} (${level.name}).`;
+    document.getElementById("gameover-time").textContent = formatTime(gameState.levelTime);
+    document.getElementById("gameover-score").textContent = String(Math.floor(gameState.score));
+  }
+
+  updateHud();
+}
+
+function startLevel(index) {
+  gameState.currentLevelIndex = Math.max(0, Math.min(index, LEVELS.length - 1));
+  gameState.levelTime = 0;
+  gameState.score = 0;
+  setState(GAME_STATES.PLAYING);
+}
+
+function buildLevelSelectCards() {
+  if (!levelGrid) return;
+  levelGrid.innerHTML = "";
+
+  LEVELS.forEach((level, index) => {
+    const card = document.createElement("button");
+    card.className = "level-card";
+    card.type = "button";
+    card.innerHTML = `<strong>Level ${level.id}</strong><span>${level.name} · ${level.difficulty}</span>`;
+    card.addEventListener("click", () => startLevel(index));
+    levelGrid.appendChild(card);
+  });
+}
+
+function bindUIEvents() {
+  // Main Menu
+  document.getElementById("btn-start").addEventListener("click", () => startLevel(0));
+  document.getElementById("btn-level-select").addEventListener("click", () => setState(GAME_STATES.LEVEL_SELECT));
+  document.getElementById("btn-instructions").addEventListener("click", () => setState(GAME_STATES.INSTRUCTIONS));
+
+  // Instructions
+  document.getElementById("btn-inst-back").addEventListener("click", () => setState(GAME_STATES.MAIN_MENU));
+  document.getElementById("btn-inst-play").addEventListener("click", () => setState(GAME_STATES.LEVEL_SELECT));
+
+  // Level Select
+  document.getElementById("btn-level-back").addEventListener("click", () => setState(GAME_STATES.MAIN_MENU));
+
+  // Playing HUD
+  document.getElementById("btn-pause").addEventListener("click", () => setState(GAME_STATES.PAUSED));
+  document.getElementById("btn-hud-complete").addEventListener("click", () => setState(GAME_STATES.LEVEL_COMPLETE));
+  document.getElementById("btn-hud-gameover").addEventListener("click", () => setState(GAME_STATES.GAME_OVER));
+
+  // Paused
+  document.getElementById("btn-resume").addEventListener("click", () => setState(GAME_STATES.PLAYING));
+  document.getElementById("btn-pause-restart").addEventListener("click", () => startLevel(gameState.currentLevelIndex));
+  document.getElementById("btn-pause-levels").addEventListener("click", () => setState(GAME_STATES.LEVEL_SELECT));
+  document.getElementById("btn-pause-menu").addEventListener("click", () => setState(GAME_STATES.MAIN_MENU));
+
+  // Level Completed
+  document.getElementById("btn-next-level").addEventListener("click", () => startLevel(gameState.currentLevelIndex + 1));
+  document.getElementById("btn-complete-replay").addEventListener("click", () => startLevel(gameState.currentLevelIndex));
+  document.getElementById("btn-complete-levels").addEventListener("click", () => setState(GAME_STATES.LEVEL_SELECT));
+
+  // Game Over
+  document.getElementById("btn-retry").addEventListener("click", () => startLevel(gameState.currentLevelIndex));
+  document.getElementById("btn-over-levels").addEventListener("click", () => setState(GAME_STATES.LEVEL_SELECT));
+  document.getElementById("btn-over-menu").addEventListener("click", () => setState(GAME_STATES.MAIN_MENU));
+
+  // Keyboard shortcuts
+  window.addEventListener("keydown", (e) => {
+    const key = e.key.toLowerCase();
+    if (key === "escape" || key === "p") {
+      if (gameState.mode === GAME_STATES.PLAYING) {
+        setState(GAME_STATES.PAUSED);
+      } else if (gameState.mode === GAME_STATES.PAUSED) {
+        setState(GAME_STATES.PLAYING);
+      }
+    } else if (key === "enter" && gameState.mode === GAME_STATES.MAIN_MENU) {
+      startLevel(0);
+    }
+  });
+}
 
 // Pre-allocate pooled particles to avoid per-frame garbage collection
 function initParticles() {
@@ -178,8 +350,20 @@ function resizeCanvas() {
 }
 
 function update(dt) {
+  // Pause world simulation when in PAUSED state, keep ambient menu animation alive
+  if (gameState.mode === GAME_STATES.PAUSED) {
+    return;
+  }
+
   gameState.elapsed += dt;
   gameState.sensor.scanPhase += dt * 1.4;
+
+  // Advance active level timer and passive placeholder score only during PLAYING
+  if (gameState.mode === GAME_STATES.PLAYING) {
+    gameState.levelTime += dt;
+    gameState.score += dt * 10;
+    updateHud();
+  }
 
   // Update pooled ambient particles
   const { particles, width, height } = gameState;
@@ -476,6 +660,9 @@ function init() {
   resizeCanvas();
   initParticles();
   initWaves();
+  buildLevelSelectCards();
+  bindUIEvents();
+  setState(GAME_STATES.MAIN_MENU);
 
   window.addEventListener("resize", resizeCanvas);
 

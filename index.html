@@ -10,11 +10,105 @@
   <main id="game-container">
     <header class="game-header">
       <h1>Bonsai Bolometer</h1>
-      <span id="status-badge">Phase 2 · Rendering</span>
+      <span id="status-badge">Phase 3 · Main Menu</span>
     </header>
 
     <div class="canvas-wrapper">
       <canvas id="game-canvas" aria-label="Bonsai Bolometer 2D Game Canvas"></canvas>
+
+      <!-- Minimal HUD shown only during PLAYING -->
+      <div id="hud-overlay" class="hud-overlay hidden">
+        <div class="hud-left">
+          <span id="hud-level" class="hud-pill">Level 1</span>
+          <span id="hud-time" class="hud-pill">00:00</span>
+          <span id="hud-score" class="hud-pill">Score: 0</span>
+        </div>
+        <div class="hud-right">
+          <button id="btn-hud-complete" class="btn btn-ghost btn-sm" title="Test Level Complete state">Complete</button>
+          <button id="btn-hud-gameover" class="btn btn-ghost btn-sm" title="Test Game Over state">Fail</button>
+          <button id="btn-pause" class="btn btn-secondary btn-sm">Pause</button>
+        </div>
+      </div>
+
+      <!-- State Overlay Container -->
+      <div id="state-overlay" class="state-overlay">
+        <!-- MAIN MENU -->
+        <section id="screen-main-menu" class="state-panel">
+          <h2>Bonsai Bolometer</h2>
+          <p class="panel-subtitle">Balance thermal radiation to help your bonsai thrive.</p>
+          <div class="button-stack">
+            <button id="btn-start" class="btn btn-primary">Play</button>
+            <button id="btn-level-select" class="btn btn-secondary">Level Select</button>
+            <button id="btn-instructions" class="btn btn-ghost">Instructions</button>
+          </div>
+        </section>
+
+        <!-- INSTRUCTIONS -->
+        <section id="screen-instructions" class="state-panel hidden">
+          <h2>Instructions</h2>
+          <ul class="instruction-list">
+            <li>Monitor the bolometer beam and thermal waves from the bonsai canopy.</li>
+            <li>Keep the tree within its optimal energy balance to fill the level gauge.</li>
+            <li>Press <kbd>P</kbd> or <kbd>Esc</kbd> at any time during play to pause.</li>
+          </ul>
+          <div class="button-row">
+            <button id="btn-inst-back" class="btn btn-secondary">Back to Menu</button>
+            <button id="btn-inst-play" class="btn btn-primary">Select Level</button>
+          </div>
+        </section>
+
+        <!-- LEVEL SELECT -->
+        <section id="screen-level-select" class="state-panel hidden">
+          <h2>Level Selection</h2>
+          <p class="panel-subtitle">Choose a greenhouse calibration stage.</p>
+          <div id="level-grid" class="level-grid"></div>
+          <div class="button-row">
+            <button id="btn-level-back" class="btn btn-secondary">Back to Menu</button>
+          </div>
+        </section>
+
+        <!-- PAUSED -->
+        <section id="screen-paused" class="state-panel hidden">
+          <h2>Paused</h2>
+          <p class="panel-subtitle">Calibration suspended.</p>
+          <div class="button-stack">
+            <button id="btn-resume" class="btn btn-primary">Resume</button>
+            <button id="btn-pause-restart" class="btn btn-secondary">Restart Level</button>
+            <button id="btn-pause-levels" class="btn btn-ghost">Level Select</button>
+            <button id="btn-pause-menu" class="btn btn-ghost">Main Menu</button>
+          </div>
+        </section>
+
+        <!-- LEVEL COMPLETE -->
+        <section id="screen-level-complete" class="state-panel hidden">
+          <h2>Level Completed</h2>
+          <p id="complete-summary" class="panel-subtitle">Optimal thermal harmony achieved.</p>
+          <div class="stat-row">
+            <div class="stat-box"><span>Time</span><strong id="complete-time">00:00</strong></div>
+            <div class="stat-box"><span>Score</span><strong id="complete-score">0</strong></div>
+          </div>
+          <div class="button-stack">
+            <button id="btn-next-level" class="btn btn-primary">Next Level</button>
+            <button id="btn-complete-replay" class="btn btn-secondary">Replay Level</button>
+            <button id="btn-complete-levels" class="btn btn-ghost">Level Select</button>
+          </div>
+        </section>
+
+        <!-- GAME OVER -->
+        <section id="screen-game-over" class="state-panel hidden">
+          <h2>Game Over</h2>
+          <p id="gameover-summary" class="panel-subtitle">Thermal balance lost. Try calibrating again.</p>
+          <div class="stat-row">
+            <div class="stat-box"><span>Time</span><strong id="gameover-time">00:00</strong></div>
+            <div class="stat-box"><span>Score</span><strong id="gameover-score">0</strong></div>
+          </div>
+          <div class="button-stack">
+            <button id="btn-retry" class="btn btn-primary">Retry Level</button>
+            <button id="btn-over-levels" class="btn btn-secondary">Level Select</button>
+            <button id="btn-over-menu" class="btn btn-ghost">Main Menu</button>
+          </div>
+        </section>
+      </div>
     </div>
 
     <footer class="game-footer">
