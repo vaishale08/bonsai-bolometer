@@ -319,7 +319,7 @@ function setState(nextState) {
   gameState.mode = nextState;
 
   if (statusBadge) {
-    statusBadge.textContent = `Phase 19 · ${STATE_LABELS[nextState]}`;
+    statusBadge.textContent = `Phase 20 · ${STATE_LABELS[nextState]}`;
   }
 
   // Toggle HUD visibility
@@ -1095,29 +1095,6 @@ function update(dt) {
 
     // Energy supply drain & passive regeneration
     let totalDrain = 0;
-    // Count how many distinct heat sources are currently swept for dual-target bonus
-    const hitSources = new Set();
-    for (let i = 0; i < gameState.sensors.length; i++) {
-      const s = gameState.sensors[i];
-      if (!s.beamActive) continue;
-      const tiltRad = (s.aimOffset * Math.PI) / 180;
-      const beamAngle = s.facing === 1 ? -tiltRad : Math.PI + tiltRad;
-      const dirX = Math.cos(beamAngle);
-      const dirY = Math.sin(beamAngle);
-      const startX = s.x + dirX * 32 * s.scale;
-      const startY = s.y - 138 * s.scale + dirY * 32 * s.scale;
-      for (let j = 0; j < gameState.heatSources.length; j++) {
-        const h = gameState.heatSources[j];
-        const ox = h.rx * gameState.width - startX;
-        const oy = h.ry * gameState.height - startY;
-        const proj = ox * dirX + oy * dirY;
-        if (proj > 0 && Math.abs(ox * dirY - oy * dirX) <= h.r + 14) {
-          hitSources.add(j);
-        }
-      }
-    }
-    const dualBoost = hitSources.size >= 2 ? 1.5 : 1.0;
-
     for (let i = 0; i < gameState.sensors.length; i++) {
       if (gameState.sensors[i].beamActive) {
         totalDrain += 4.5 * (gameState.sensors[i].power ?? 1.0);
