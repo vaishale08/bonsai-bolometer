@@ -118,6 +118,8 @@ const gameState = {
   keysHeld: new Set(),
   heatSources: [],
   isDetectingHeat: false,
+  overgrownBranches: [],
+  hoveredBranchIndex: -1,
   waves: [],
 };
 
@@ -126,6 +128,33 @@ function formatTime(seconds) {
   const mins = String(Math.floor(total / 60)).padStart(2, "0");
   const secs = String(total % 60).padStart(2, "0");
   return `${mins}:${secs}`;
+}
+
+function generateOvergrownBranches() {
+  gameState.overgrownBranches = [
+    { id: 1, ox: -98, oy: -128, r: 22, pruned: false },
+    { id: 2, ox: 96, oy: -140, r: 24, pruned: false },
+    { id: 3, ox: 18, oy: -226, r: 21, pruned: false },
+  ];
+}
+
+function getOvergrownBranchHitIndex(clientX, clientY) {
+  const rect = canvas.getBoundingClientRect();
+  const mx = clientX - rect.left;
+  const my = clientY - rect.top;
+  const { x, y, scale } = gameState.bonsai;
+  const sway = Math.sin(gameState.elapsed * 1.35) * 4;
+
+  for (let i = 0; i < gameState.overgrownBranches.length; i++) {
+    const b = gameState.overgrownBranches[i];
+    if (b.pruned) continue;
+    const bx = x + (b.ox + sway * 0.7) * scale;
+    const by = y + b.oy * scale;
+    if (Math.hypot(mx - bx, my - by) <= b.r * scale + 6) {
+      return i;
+    }
+  }
+  return -1;
 }
 
 function generateHeatSources(levelIndex) {
@@ -169,7 +198,7 @@ function setState(nextState) {
   gameState.mode = nextState;
 
   if (statusBadge) {
-    statusBadge.textContent = `Phase 9 · ${STATE_LABELS[nextState]}`;
+    statusBadge.textContent = `Phase 10 · ${STATE_LABELS[nextState]}`;
   }
 
   // Toggle HUD visibility
@@ -210,6 +239,7 @@ function startLevel(index) {
   gameState.levelTime = 0;
   gameState.score = 0;
   generateHeatSources(gameState.currentLevelIndex);
+  generateOvergrownBranches();
   setState(GAME_STATES.PLAYING);
 }
 
@@ -270,11 +300,24 @@ function toggleSelectedBeam() {
 function getBonsaiCanopyColliders() {
   const { x, y, scale } = gameState.bonsai;
   const sway = Math.sin(gameState.elapsed * 1.35) * 4;
-  return [
-    { cx: x + (-74 + sway * 0.65) * scale, cy: y - 148 * scale, r: 38 * scale },
-    { cx: x + (74 + sway * 0.65) * scale, cy: y - 162 * scale, r: 34 * scale },
-    { cx: x + (8 + sway * 0.85) * scale, cy: y - 188 * scale, r: 50 * scale },
+  const list = [
+    { cx: x + (-74 + sway * 0.65) * scale, cy: y - 148 * scale, r: 34 * scale },
+    { cx: x + (74 + sway * 0.65) * scale, cy: y - 162 * scale, r: 30 * scale },
+    { cx: x + (8 + sway * 0.85) * scale, cy: y - 188 * scale, r: 44 * scale },
   ];
+
+  // Unpruned overgrown branches also block radiant energy pathways
+  for (let i = 0; i < gameState.overgrownBranches.length; i++) {
+    const b = gameState.overgrownBranches[i];
+    if (!b.pruned) {
+      list.push({
+        cx: x + (b.ox + sway * 0.7) * scale,
+        cy: y + b.oy * scale,
+        r: b.r * scale,
+      });
+    }
+  }
+  return list;
 }
 
 function castBeamToCanopy(startX, startY, dirX, dirY, maxDist) {
@@ -362,6 +405,13 @@ function bindUIEvents() {
 
   canvas.addEventListener("mousedown", (e) => {
     if (gameState.mode !== GAME_STATES.PLAYING) return;
+    const branchIdx = getOvergrownBranchHitIndex(e.clientX, e.clientY);
+    if (branchIdx >= 0) {
+      gameState.overgrownBranches[branchIdx].pruned = true;
+      gameState.score += 25;
+      updateHud();
+      return;
+    }
     const idx = getSensorHitIndex(e.clientX, e.clientY);
     if (idx >= 0) {
       selectSensor(idx);
@@ -386,9 +436,11 @@ function bindUIEvents() {
       canvas.style.cursor = "crosshair";
       return;
     }
+    const branchIdx = getOvergrownBranchHitIndex(e.clientX, e.clientY);
+    gameState.hoveredBranchIndex = branchIdx;
     const idx = getSensorHitIndex(e.clientX, e.clientY);
     gameState.hoveredSensorIndex = idx;
-    canvas.style.cursor = idx >= 0 ? "pointer" : "crosshair";
+    canvas.style.cursor = branchIdx >= 0 || idx >= 0 ? "pointer" : "crosshair";
   });
 
   canvas.addEventListener("mouseleave", () => {
@@ -1023,6 +1075,30 @@ function renderBonsai() {
     ctx.fill();
   }
 
+  // Overgrown branches (clickable to prune & clear energy pathways)
+  for (let i = 0; i < gameState.overgrownBranches.length; i++) {
+    const b = gameState.overgrownBranches[i];
+    if (b.pruned) continue;
+    const bx = b.ox + sway * 0.7;
+    const by = b.oy;
+    const isHovered = i === gameState.hoveredBranchIndex;
+
+    ctx.strokeStyle = "#3f2e24";
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(bx * 0.68, by + 16);
+    ctx.lineTo(bx, by);
+    ctx.stroke();
+
+    ctx.fillStyle = isHovered ? "#2f6b4f" : "#1c4534";
+    ctx.strokeStyle = isHovered ? "#f4c682" : "rgba(127, 209, 168, 0.25)";
+    ctx.lineWidth = isHovered ? 2.2 : 1.2;
+    ctx.beginPath();
+    ctx.arc(bx, by, b.r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+
   ctx.restore();
 }
 
@@ -1325,6 +1401,7 @@ function init() {
   buildLevelSelectCards();
   bindUIEvents();
   generateHeatSources(0);
+  generateOvergrownBranches();
   setState(GAME_STATES.MAIN_MENU);
 
   window.addEventListener("resize", resizeCanvas);
