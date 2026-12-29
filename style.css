@@ -294,9 +294,15 @@ kbd {
   transition: border-color 0.15s ease, transform 0.12s ease;
 }
 
-.level-card:hover {
+.level-card:hover:not(:disabled) {
   border-color: var(--accent);
   transform: translateY(-2px);
+}
+
+.level-card.locked,
+.level-card:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .level-card strong {

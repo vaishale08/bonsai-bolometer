@@ -96,6 +96,7 @@ const MAX_DT = 0.05; // Clamp delta time for smooth animation across tab switche
 const gameState = {
   mode: GAME_STATES.MAIN_MENU,
   currentLevelIndex: 0,
+  unlockedLevel: Number(localStorage.getItem("bonsai_bolometer_unlocked")) || 1,
   levelTime: 0,
   score: 0,
   energy: 100,
@@ -224,7 +225,7 @@ function setState(nextState) {
   gameState.mode = nextState;
 
   if (statusBadge) {
-    statusBadge.textContent = `Phase 14 · ${STATE_LABELS[nextState]}`;
+    statusBadge.textContent = `Phase 15 · ${STATE_LABELS[nextState]}`;
   }
 
   // Toggle HUD visibility
@@ -241,9 +242,25 @@ function setState(nextState) {
 
   if (nextState === GAME_STATES.LEVEL_COMPLETE) {
     const level = LEVELS[gameState.currentLevelIndex];
+    // Award completion & balance bonuses and unlock the next level
+    if (gameState.chutes.balanced) {
+      gameState.score += 100;
+    }
+    if (gameState.levelTime < 60) {
+      gameState.score += 50;
+    }
+    const nextUnlocked = Math.min(LEVELS.length, level.id + 1);
+    if (nextUnlocked > gameState.unlockedLevel) {
+      gameState.unlockedLevel = nextUnlocked;
+      try {
+        localStorage.setItem("bonsai_bolometer_unlocked", String(nextUnlocked));
+      } catch (_) {}
+      buildLevelSelectCards();
+    }
+
     const hasNext = gameState.currentLevelIndex < LEVELS.length - 1;
     document.getElementById("complete-summary").textContent =
-      `Level ${level.id} (${level.name}) thermal balance achieved.`;
+      `Level ${level.id} (${level.name}) completed!${hasNext ? ` Level ${level.id + 1} unlocked.` : ""}`;
     document.getElementById("complete-time").textContent = formatTime(gameState.levelTime);
     document.getElementById("complete-score").textContent = String(Math.floor(gameState.score));
     document.getElementById("btn-next-level").classList.toggle("hidden", !hasNext);
@@ -276,11 +293,17 @@ function buildLevelSelectCards() {
   levelGrid.innerHTML = "";
 
   LEVELS.forEach((level, index) => {
+    const isLocked = level.id > gameState.unlockedLevel;
     const card = document.createElement("button");
-    card.className = "level-card";
+    card.className = `level-card${isLocked ? " locked" : ""}`;
     card.type = "button";
-    card.innerHTML = `<strong>Level ${level.id}</strong><span>${level.name} · ${level.difficulty}</span>`;
-    card.addEventListener("click", () => startLevel(index));
+    card.disabled = isLocked;
+    card.innerHTML = isLocked
+      ? `<strong>Level ${level.id}</strong><span>Locked</span>`
+      : `<strong>Level ${level.id}</strong><span>${level.name} · ${level.difficulty}</span>`;
+    if (!isLocked) {
+      card.addEventListener("click", () => startLevel(index));
+    }
     levelGrid.appendChild(card);
   });
 }
