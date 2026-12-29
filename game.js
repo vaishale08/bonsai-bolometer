@@ -71,6 +71,7 @@ const hudTime = document.getElementById("hud-time");
 const hudScore = document.getElementById("hud-score");
 const hudSources = document.getElementById("hud-sources");
 const hudSensor = document.getElementById("hud-sensor");
+const detectionBarFill = document.getElementById("detection-bar-fill");
 const stateOverlay = document.getElementById("state-overlay");
 const levelGrid = document.getElementById("level-grid");
 
@@ -116,6 +117,7 @@ const gameState = {
   isDraggingAim: false,
   keysHeld: new Set(),
   heatSources: [],
+  isDetectingHeat: false,
   waves: [],
 };
 
@@ -145,8 +147,16 @@ function updateHud() {
   if (hudTime) hudTime.textContent = formatTime(gameState.levelTime);
   if (hudScore) hudScore.textContent = `Score: ${Math.floor(gameState.score)}`;
   if (hudSources) {
+    const total = gameState.heatSources.length;
     const found = gameState.heatSources.filter((h) => h.discovered).length;
-    hudSources.textContent = `Sources: ${found}/${gameState.heatSources.length}`;
+    const progressPct = total
+      ? Math.round((gameState.heatSources.reduce((sum, h) => sum + h.reveal, 0) / total) * 100)
+      : 0;
+    hudSources.textContent = `Sources: ${found}/${total} (${progressPct}%)`;
+    hudSources.classList.toggle("detecting", gameState.isDetectingHeat);
+    if (detectionBarFill) {
+      detectionBarFill.style.width = `${progressPct}%`;
+    }
   }
   if (hudSensor && gameState.sensors[gameState.selectedSensorIndex]) {
     const active = gameState.sensors[gameState.selectedSensorIndex];
@@ -159,7 +169,7 @@ function setState(nextState) {
   gameState.mode = nextState;
 
   if (statusBadge) {
-    statusBadge.textContent = `Phase 8 · ${STATE_LABELS[nextState]}`;
+    statusBadge.textContent = `Phase 9 · ${STATE_LABELS[nextState]}`;
   }
 
   // Toggle HUD visibility
@@ -812,6 +822,7 @@ function update(dt) {
     }
 
     // Decay beam activation flashes and award bonus score for active canopy hits
+    gameState.isDetectingHeat = false;
     for (let i = 0; i < gameState.sensors.length; i++) {
       const s = gameState.sensors[i];
       if (s.activationFlash > 0) {
@@ -840,6 +851,9 @@ function update(dt) {
           if (proj > 0 && proj < Math.max(beamLen, gameState.width * 0.6)) {
             const perpDist = Math.abs(ox * dirY - oy * dirX);
             if (perpDist <= h.r + 12) {
+              if (!h.discovered) {
+                gameState.isDetectingHeat = true;
+              }
               h.reveal = Math.min(1, h.reveal + dt * 1.4);
               if (!h.discovered && h.reveal >= 1) {
                 h.discovered = true;
@@ -849,6 +863,15 @@ function update(dt) {
           }
         }
       }
+    }
+
+    // Automatically advance to Level Completed once all heat sources are discovered
+    if (
+      gameState.heatSources.length > 0 &&
+      gameState.heatSources.every((h) => h.discovered)
+    ) {
+      setState(GAME_STATES.LEVEL_COMPLETE);
+      return;
     }
 
     updateHud();
@@ -1227,8 +1250,13 @@ function renderHeatSources() {
       ctx.fill();
     }
 
-    // Progress arc while discovering
-    if (h.reveal > 0 && !h.discovered) {
+    // Progress arc while discovering, or label badge when discovered
+    if (h.discovered) {
+      ctx.font = "600 11px system-ui, -apple-system, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillStyle = "rgba(255, 224, 150, 0.95)";
+      ctx.fillText(`H${h.id}`, hx, hy - radius - 11 * s);
+    } else if (h.reveal > 0) {
       ctx.strokeStyle = "rgba(255, 198, 110, 0.85)";
       ctx.lineWidth = 2.5;
       ctx.beginPath();

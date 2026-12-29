@@ -126,6 +126,31 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+.hud-pill.detecting {
+  border-color: rgba(255, 184, 108, 0.85);
+  color: #ffd59e;
+}
+
+.detection-bar-wrap {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: -6px;
+  height: 5px;
+  background: rgba(16, 28, 26, 0.72);
+  border: 1px solid rgba(127, 209, 168, 0.2);
+  border-radius: 999px;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.detection-bar-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #7fd1a8, #f4c682, #ff8c5a);
+  transition: width 0.12s linear;
+}
+
 /* State overlays */
 .state-overlay {
   position: absolute;
