@@ -125,6 +125,7 @@ const gameState = {
   overgrownBranches: [],
   hoveredBranchIndex: -1,
   branchKnots: [],
+  chutes: { a: 0, b: 0, balanced: false },
   waves: [],
 };
 
@@ -218,7 +219,7 @@ function setState(nextState) {
   gameState.mode = nextState;
 
   if (statusBadge) {
-    statusBadge.textContent = `Phase 12 · ${STATE_LABELS[nextState]}`;
+    statusBadge.textContent = `Phase 13 · ${STATE_LABELS[nextState]}`;
   }
 
   // Toggle HUD visibility
@@ -935,6 +936,21 @@ function update(dt) {
       adjustSelectedSensor(-rotSpeed * dt);
     }
 
+    // Compute competing output chute throughput & energy balance
+    const s1 = gameState.sensors[0];
+    const s2 = gameState.sensors[1];
+    const s3 = gameState.sensors[2];
+    const targetA = s1 && s1.beamActive ? Math.round(50 * (s1.power ?? 1)) : 0;
+    const targetB =
+      (s2 && s2.beamActive ? Math.round(35 * (s2.power ?? 1)) : 0) +
+      (s3 && s3.beamActive ? Math.round(35 * (s3.power ?? 1)) : 0);
+
+    gameState.chutes.a += (targetA - gameState.chutes.a) * Math.min(1, dt * 6);
+    gameState.chutes.b += (targetB - gameState.chutes.b) * Math.min(1, dt * 6);
+    const diff = Math.abs(gameState.chutes.a - gameState.chutes.b);
+    gameState.chutes.balanced =
+      gameState.chutes.a >= 15 && gameState.chutes.b >= 15 && diff <= 20;
+
     // Energy supply drain & passive regeneration
     let totalDrain = 0;
     for (let i = 0; i < gameState.sensors.length; i++) {
@@ -1461,6 +1477,53 @@ function renderHeatSources() {
   }
 }
 
+function renderOutputChutes() {
+  const { width, height, chutes } = gameState;
+  const s = Math.min(width / 920, height / 518);
+  const deckY = height * 0.78 + 16 * s;
+  const maxWatts = 100;
+
+  const drawChute = (cx, label, value, color) => {
+    const ratio = Math.max(0, Math.min(1, value / maxWatts));
+    const barW = 120 * s;
+    const barH = 14 * s;
+    ctx.save();
+    ctx.fillStyle = "rgba(12, 20, 18, 0.82)";
+    ctx.strokeStyle = chutes.balanced
+      ? "rgba(127, 209, 168, 0.85)"
+      : "rgba(244, 198, 130, 0.45)";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.roundRect(cx - barW / 2, deckY, barW, barH, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    if (ratio > 0.01) {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.roundRect(cx - barW / 2 + 2, deckY + 2, (barW - 4) * ratio, barH - 4, 4);
+      ctx.fill();
+    }
+
+    ctx.font = "600 11px system-ui, -apple-system, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#e6f2ec";
+    ctx.fillText(`${label}: ${Math.round(value)}W`, cx, deckY + barH + 16 * s);
+    ctx.restore();
+  };
+
+  drawChute(width * 0.30, "Chute A", chutes.a, "rgba(244, 152, 130, 0.9)");
+  drawChute(width * 0.70, "Chute B", chutes.b, "rgba(127, 209, 168, 0.9)");
+
+  // Center balance indicator between the two competing chutes
+  ctx.save();
+  ctx.font = "700 11px system-ui, -apple-system, sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillStyle = chutes.balanced ? "#7fd1a8" : "#f4c682";
+  ctx.fillText(chutes.balanced ? "BALANCED" : "IMBALANCED", width * 0.5, deckY + 11 * s);
+  ctx.restore();
+}
+
 function render() {
   const { width, height } = gameState;
 
@@ -1472,6 +1535,7 @@ function render() {
   renderHeatSources();
   renderBonsai();
   renderBolometer();
+  renderOutputChutes();
 }
 
 function updatePerformanceStats(frameDurationMs, dt) {
