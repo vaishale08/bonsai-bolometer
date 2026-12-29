@@ -25,8 +25,8 @@ const STATE_LABELS = {
 const LEVELS = [
   {
     id: 1,
-    name: "Sprout",
-    difficulty: "Calm",
+    name: "Bonsai Basics",
+    difficulty: "Beginner",
     targetScore: 100,
     chambers: [
       { rx: 0.30, ry: 0.44, r: 22 },
@@ -35,24 +35,12 @@ const LEVELS = [
   },
   {
     id: 2,
-    name: "Twin Canopy",
-    difficulty: "Moderate",
+    name: "Twin Canopy Challenge",
+    difficulty: "Challenge",
     targetScore: 250,
     chambers: [
       { rx: 0.27, ry: 0.34, r: 21 },
       { rx: 0.56, ry: 0.38, r: 21 },
-    ],
-  },
-  {
-    id: 3,
-    name: "Zenith",
-    difficulty: "Intense",
-    targetScore: 400,
-    chambers: [
-      { rx: 0.26, ry: 0.52, r: 19 },
-      { rx: 0.34, ry: 0.26, r: 19 },
-      { rx: 0.49, ry: 0.30, r: 19 },
-      { rx: 0.56, ry: 0.52, r: 19 },
     ],
   },
 ];
@@ -319,7 +307,7 @@ function setState(nextState) {
   gameState.mode = nextState;
 
   if (statusBadge) {
-    statusBadge.textContent = `Phase 20 · ${STATE_LABELS[nextState]}`;
+    statusBadge.textContent = `Bonsai Bolometer · ${STATE_LABELS[nextState]}`;
   }
 
   // Toggle HUD visibility
@@ -548,8 +536,10 @@ function bindUIEvents() {
   document.getElementById("btn-fire-beam").addEventListener("click", toggleSelectedBeam);
   document.getElementById("btn-hud-restart").addEventListener("click", () => startLevel(gameState.currentLevelIndex));
   document.getElementById("btn-pause").addEventListener("click", () => setState(GAME_STATES.PAUSED));
-  document.getElementById("btn-hud-complete").addEventListener("click", () => setState(GAME_STATES.LEVEL_COMPLETE));
-  document.getElementById("btn-hud-gameover").addEventListener("click", () => setState(GAME_STATES.GAME_OVER));
+  const btnHudComplete = document.getElementById("btn-hud-complete");
+  if (btnHudComplete) btnHudComplete.addEventListener("click", () => setState(GAME_STATES.LEVEL_COMPLETE));
+  const btnHudGameover = document.getElementById("btn-hud-gameover");
+  if (btnHudGameover) btnHudGameover.addEventListener("click", () => setState(GAME_STATES.GAME_OVER));
 
   // Paused
   document.getElementById("btn-resume").addEventListener("click", () => setState(GAME_STATES.PLAYING));
