@@ -137,6 +137,11 @@ function formatTime(seconds) {
 }
 
 function generateBranchKnots() {
+  // Level 1 (Bonsai Basics) keeps the trunk clear for beginners
+  if (gameState.currentLevelIndex === 0) {
+    gameState.branchKnots = [];
+    return;
+  }
   gameState.branchKnots = [
     { id: 1, ox: -14, oy: -98, r: 12, hitIntensity: 0 },
     { id: 2, ox: 26, oy: -132, r: 11, hitIntensity: 0 },
@@ -219,7 +224,7 @@ function setState(nextState) {
   gameState.mode = nextState;
 
   if (statusBadge) {
-    statusBadge.textContent = `Phase 13 · ${STATE_LABELS[nextState]}`;
+    statusBadge.textContent = `Phase 14 · ${STATE_LABELS[nextState]}`;
   }
 
   // Toggle HUD visibility
@@ -1524,6 +1529,45 @@ function renderOutputChutes() {
   ctx.restore();
 }
 
+function renderTutorialHint() {
+  if (gameState.mode !== GAME_STATES.PLAYING || gameState.currentLevelIndex !== 0) {
+    return;
+  }
+
+  const prunedCount = gameState.overgrownBranches.filter((b) => b.pruned).length;
+  const activeBeams = gameState.sensors.filter((s) => s.beamActive).length;
+  let tip = "Great! Sweep your beams to uncover all hidden heat sources.";
+  if (prunedCount === 0) {
+    tip = "Step 1: Click a dark overgrown branch on the bonsai to prune it.";
+  } else if (activeBeams < 2) {
+    tip = "Step 2: Press 1–3 to select another sensor and Space to fire its beam.";
+  } else if (!gameState.chutes.balanced) {
+    tip = "Step 3: Press [ / ] (or click Power) to balance Chute A & B.";
+  }
+
+  const { width } = gameState;
+  ctx.save();
+  ctx.font = "500 12px system-ui, -apple-system, sans-serif";
+  ctx.textAlign = "center";
+  const textW = ctx.measureText(tip).width;
+  const boxW = textW + 28;
+  const boxH = 26;
+  const bx = (width - boxW) / 2;
+  const by = 52;
+
+  ctx.fillStyle = "rgba(16, 28, 26, 0.82)";
+  ctx.strokeStyle = "rgba(127, 209, 168, 0.4)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.roundRect(bx, by, boxW, boxH, 999);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = "#e6f2ec";
+  ctx.fillText(tip, width / 2, by + 17);
+  ctx.restore();
+}
+
 function render() {
   const { width, height } = gameState;
 
@@ -1536,6 +1580,7 @@ function render() {
   renderBonsai();
   renderBolometer();
   renderOutputChutes();
+  renderTutorialHint();
 }
 
 function updatePerformanceStats(frameDurationMs, dt) {
