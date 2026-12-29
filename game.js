@@ -99,7 +99,7 @@ function setState(nextState) {
   gameState.mode = nextState;
 
   if (statusBadge) {
-    statusBadge.textContent = `Phase 3 · ${STATE_LABELS[nextState]}`;
+    statusBadge.textContent = `Phase 4 · ${STATE_LABELS[nextState]}`;
   }
 
   // Toggle HUD visibility
@@ -252,6 +252,110 @@ function updateLayout() {
   gameState.sensor.scale = scale;
 }
 
+function drawPlatform(targetCtx, x, y, w, h, topColor = "#5e4637", sideColor = "#3d2d23") {
+  // Subtle contact shadow below platform
+  targetCtx.fillStyle = "rgba(0, 0, 0, 0.28)";
+  targetCtx.beginPath();
+  targetCtx.roundRect(x + 4, y + h - 2, w - 8, 8, 4);
+  targetCtx.fill();
+
+  // Legs / stone supports
+  targetCtx.fillStyle = sideColor;
+  targetCtx.fillRect(x + 12, y + h - 2, 10, 12);
+  targetCtx.fillRect(x + w - 22, y + h - 2, 10, 12);
+
+  // Main wooden deck
+  targetCtx.fillStyle = topColor;
+  targetCtx.beginPath();
+  targetCtx.roundRect(x, y, w, h, 4);
+  targetCtx.fill();
+
+  // Top edge highlight
+  targetCtx.fillStyle = "rgba(240, 210, 175, 0.22)";
+  targetCtx.fillRect(x + 3, y, w - 6, 2);
+}
+
+function drawDecorativeBonsai(targetCtx, x, y, scale, foliageHue) {
+  targetCtx.save();
+  targetCtx.translate(x, y);
+  targetCtx.scale(scale, scale);
+
+  // Shallow pot
+  targetCtx.fillStyle = "#4c3830";
+  targetCtx.beginPath();
+  targetCtx.moveTo(-28, -16);
+  targetCtx.lineTo(28, -16);
+  targetCtx.lineTo(22, 0);
+  targetCtx.lineTo(-22, 0);
+  targetCtx.closePath();
+  targetCtx.fill();
+  targetCtx.fillStyle = "#664b40";
+  targetCtx.fillRect(-31, -20, 62, 5);
+
+  // Trunk
+  targetCtx.strokeStyle = "#4b382c";
+  targetCtx.lineWidth = 8;
+  targetCtx.lineCap = "round";
+  targetCtx.beginPath();
+  targetCtx.moveTo(0, -20);
+  targetCtx.bezierCurveTo(-12, -46, 14, -58, 2, -80);
+  targetCtx.stroke();
+
+  // Foliage pads
+  const colors = foliageHue === "sakura"
+    ? ["#9c5a6e", "#bd748a", "#d99ab0"]
+    : ["#285947", "#326e58", "#418a6f"];
+
+  targetCtx.fillStyle = colors[0];
+  targetCtx.beginPath();
+  targetCtx.ellipse(-26, -56, 22, 11, 0, 0, Math.PI * 2);
+  targetCtx.fill();
+
+  targetCtx.fillStyle = colors[1];
+  targetCtx.beginPath();
+  targetCtx.ellipse(24, -64, 20, 10, 0, 0, Math.PI * 2);
+  targetCtx.fill();
+
+  targetCtx.fillStyle = colors[2];
+  targetCtx.beginPath();
+  targetCtx.ellipse(0, -86, 28, 13, 0, 0, Math.PI * 2);
+  targetCtx.fill();
+
+  targetCtx.restore();
+}
+
+function drawStoneLantern(targetCtx, x, y, scale) {
+  targetCtx.save();
+  targetCtx.translate(x, y);
+  targetCtx.scale(scale, scale);
+
+  // Base & pillar
+  targetCtx.fillStyle = "#56635e";
+  targetCtx.fillRect(-16, -8, 32, 8);
+  targetCtx.fillRect(-7, -42, 14, 34);
+
+  // Light chamber
+  targetCtx.fillStyle = "#434f4b";
+  targetCtx.fillRect(-14, -60, 28, 18);
+  targetCtx.fillStyle = "rgba(255, 206, 128, 0.78)";
+  targetCtx.fillRect(-7, -56, 14, 10);
+
+  // Curved pagoda roof
+  targetCtx.fillStyle = "#62706b";
+  targetCtx.beginPath();
+  targetCtx.moveTo(-24, -60);
+  targetCtx.lineTo(0, -76);
+  targetCtx.lineTo(24, -60);
+  targetCtx.closePath();
+  targetCtx.fill();
+
+  targetCtx.beginPath();
+  targetCtx.arc(0, -78, 4, 0, Math.PI * 2);
+  targetCtx.fill();
+
+  targetCtx.restore();
+}
+
 function buildBackgroundCache() {
   const { width, height, dpr } = gameState;
   bgCache.width = Math.floor(width * dpr);
@@ -259,74 +363,140 @@ function buildBackgroundCache() {
   bgCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
   const groundY = height * 0.78;
+  const s = Math.min(width / 920, height / 518);
 
-  // Layer 1: Deep botanical chamber gradient
+  // Layer 1: Serene twilight Japanese garden sky
   const skyGrad = bgCtx.createLinearGradient(0, 0, 0, groundY);
-  skyGrad.addColorStop(0, "#101c1a");
-  skyGrad.addColorStop(0.55, "#192d27");
-  skyGrad.addColorStop(1, "#223b32");
+  skyGrad.addColorStop(0, "#101b1c");
+  skyGrad.addColorStop(0.55, "#192d29");
+  skyGrad.addColorStop(1, "#254036");
   bgCtx.fillStyle = skyGrad;
   bgCtx.fillRect(0, 0, width, groundY);
 
-  // Subtle ambient glow behind the bonsai
+  // Soft harvest moon glow behind the terrace
+  const moonX = width * 0.78;
+  const moonY = groundY * 0.24;
+  const moonGlow = bgCtx.createRadialGradient(moonX, moonY, 12, moonX, moonY, 120 * s);
+  moonGlow.addColorStop(0, "rgba(246, 232, 198, 0.45)");
+  moonGlow.addColorStop(0.35, "rgba(246, 232, 198, 0.14)");
+  moonGlow.addColorStop(1, "rgba(246, 232, 198, 0)");
+  bgCtx.fillStyle = moonGlow;
+  bgCtx.fillRect(0, 0, width, groundY);
+
+  bgCtx.fillStyle = "rgba(250, 240, 212, 0.78)";
+  bgCtx.beginPath();
+  bgCtx.arc(moonX, moonY, 26 * s, 0, Math.PI * 2);
+  bgCtx.fill();
+
+  // Layer 2: Distant misty mountain silhouettes
+  bgCtx.fillStyle = "rgba(20, 36, 33, 0.65)";
+  bgCtx.beginPath();
+  bgCtx.moveTo(0, groundY);
+  bgCtx.quadraticCurveTo(width * 0.22, groundY * 0.48, width * 0.48, groundY * 0.72);
+  bgCtx.quadraticCurveTo(width * 0.74, groundY * 0.44, width, groundY * 0.68);
+  bgCtx.lineTo(width, groundY);
+  bgCtx.closePath();
+  bgCtx.fill();
+
+  // Layer 3: Low bamboo/wooden terrace railing in midground
+  const railY = groundY - 46 * s;
+  bgCtx.strokeStyle = "rgba(110, 86, 68, 0.55)";
+  bgCtx.lineWidth = 4 * s;
+  bgCtx.beginPath();
+  bgCtx.moveTo(0, railY);
+  bgCtx.lineTo(width, railY);
+  bgCtx.stroke();
+
+  bgCtx.lineWidth = 2.5 * s;
+  for (let rx = 36 * s; rx < width; rx += 76 * s) {
+    bgCtx.beginPath();
+    bgCtx.moveTo(rx, railY);
+    bgCtx.lineTo(rx, groundY);
+    bgCtx.stroke();
+  }
+
+  // Layer 4: Decorative garden platforms & bonsai trees
+  // Left raised platform with sakura decorative bonsai
+  const leftPlatX = width * 0.1;
+  const leftPlatY = groundY - 34 * s;
+  const leftPlatW = 112 * s;
+  drawPlatform(bgCtx, leftPlatX, leftPlatY, leftPlatW, 12 * s);
+  drawDecorativeBonsai(bgCtx, leftPlatX + leftPlatW * 0.5, leftPlatY, 0.72 * s, "sakura");
+
+  // Right raised platform with pine decorative bonsai
+  const rightPlatX = width * 0.81;
+  const rightPlatY = groundY - 42 * s;
+  const rightPlatW = 104 * s;
+  drawPlatform(bgCtx, rightPlatX, rightPlatY, rightPlatW, 12 * s);
+  drawDecorativeBonsai(bgCtx, rightPlatX + rightPlatW * 0.5, rightPlatY, 0.68 * s, "pine");
+
+  // Stone lantern (Tōrō) near left edge of the hero terrace
+  drawStoneLantern(bgCtx, width * 0.24, groundY, 0.92 * s);
+
+  // Subtle ambient glow behind hero bonsai
   const glow = bgCtx.createRadialGradient(
     width * 0.38,
     groundY * 0.52,
     20,
     width * 0.38,
     groundY * 0.52,
-    Math.min(width, height) * 0.45
+    Math.min(width, height) * 0.42
   );
   glow.addColorStop(0, "rgba(127, 209, 168, 0.14)");
   glow.addColorStop(1, "rgba(127, 209, 168, 0)");
   bgCtx.fillStyle = glow;
   bgCtx.fillRect(0, 0, width, groundY);
 
-  // Layer 2: Distant greenhouse arches silhouette
-  bgCtx.strokeStyle = "rgba(127, 209, 168, 0.06)";
-  bgCtx.lineWidth = 2;
-  const archCount = 4;
-  const archWidth = width / archCount;
-  for (let i = 0; i <= archCount; i++) {
-    const x = i * archWidth;
-    bgCtx.beginPath();
-    bgCtx.moveTo(x, groundY);
-    bgCtx.lineTo(x, groundY * 0.25);
-    bgCtx.stroke();
-
-    if (i < archCount) {
-      bgCtx.beginPath();
-      bgCtx.arc(x + archWidth / 2, groundY * 0.25, archWidth / 2, Math.PI, 0);
-      bgCtx.stroke();
-    }
-  }
-
-  // Layer 3: Calibration grid
-  const gridSize = 40;
-  bgCtx.strokeStyle = "rgba(127, 209, 168, 0.045)";
-  bgCtx.lineWidth = 1;
-  bgCtx.beginPath();
-  for (let x = gridSize; x < width; x += gridSize) {
-    bgCtx.moveTo(x, 0);
-    bgCtx.lineTo(x, groundY);
-  }
-  for (let y = gridSize; y < groundY; y += gridSize) {
-    bgCtx.moveTo(0, y);
-    bgCtx.lineTo(width, y);
-  }
-  bgCtx.stroke();
-
-  // Layer 4: Wooden lab bench / foreground surface
+  // Layer 5: Wooden Japanese terrace deck / foreground floor
   const benchGrad = bgCtx.createLinearGradient(0, groundY, 0, height);
-  benchGrad.addColorStop(0, "#2f2722");
-  benchGrad.addColorStop(0.18, "#261f1b");
-  benchGrad.addColorStop(1, "#161210");
+  benchGrad.addColorStop(0, "#3a2e26");
+  benchGrad.addColorStop(0.22, "#2b221c");
+  benchGrad.addColorStop(1, "#181310");
   bgCtx.fillStyle = benchGrad;
   bgCtx.fillRect(0, groundY, width, height - groundY);
 
-  // Crisp bench edge highlight
-  bgCtx.fillStyle = "rgba(215, 190, 160, 0.16)";
+  // Crisp terrace deck plank lines
+  bgCtx.strokeStyle = "rgba(0, 0, 0, 0.25)";
+  bgCtx.lineWidth = 1;
+  for (let py = groundY + 18 * s; py < height; py += 20 * s) {
+    bgCtx.beginPath();
+    bgCtx.moveTo(0, py);
+    bgCtx.lineTo(width, py);
+    bgCtx.stroke();
+  }
+
+  // Moss patches along terrace border
+  bgCtx.fillStyle = "rgba(74, 138, 102, 0.42)";
+  const mossSpots = [0.06, 0.22, 0.52, 0.76, 0.92];
+  for (let i = 0; i < mossSpots.length; i++) {
+    bgCtx.beginPath();
+    bgCtx.ellipse(width * mossSpots[i], groundY + 3, 28 * s, 5 * s, 0, 0, Math.PI * 2);
+    bgCtx.fill();
+  }
+
+  // Stepping stones in foreground
+  bgCtx.fillStyle = "rgba(110, 118, 112, 0.28)";
+  for (let i = 0; i < 4; i++) {
+    bgCtx.beginPath();
+    bgCtx.ellipse(
+      width * (0.18 + i * 0.21),
+      groundY + (height - groundY) * 0.55,
+      36 * s,
+      10 * s,
+      0,
+      0,
+      Math.PI * 2
+    );
+    bgCtx.fill();
+  }
+
+  // Crisp deck edge highlight
+  bgCtx.fillStyle = "rgba(225, 198, 165, 0.22)";
   bgCtx.fillRect(0, groundY, width, 2);
+
+  // Hero garden platforms beneath main bonsai & bolometer sensor
+  drawPlatform(bgCtx, width * 0.38 - 92 * s, groundY - 6 * s, 184 * s, 12 * s, "#6b4e3c", "#402e23");
+  drawPlatform(bgCtx, width * 0.68 - 58 * s, groundY - 6 * s, 116 * s, 12 * s, "#52605b", "#313b37");
 }
 
 function resizeCanvas() {
