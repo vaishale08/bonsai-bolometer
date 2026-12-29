@@ -110,7 +110,7 @@ function setState(nextState) {
   gameState.mode = nextState;
 
   if (statusBadge) {
-    statusBadge.textContent = `Phase 6 · ${STATE_LABELS[nextState]}`;
+    statusBadge.textContent = `Phase 7 · ${STATE_LABELS[nextState]}`;
   }
 
   // Toggle HUD visibility
@@ -198,6 +198,54 @@ function getSensorHitIndex(clientX, clientY) {
   return -1;
 }
 
+function toggleSelectedBeam() {
+  const s = gameState.sensors[gameState.selectedSensorIndex];
+  if (!s) return;
+  s.beamActive = !s.beamActive;
+  if (s.beamActive) {
+    s.activationFlash = 1.0;
+  }
+}
+
+function getBonsaiCanopyColliders() {
+  const { x, y, scale } = gameState.bonsai;
+  const sway = Math.sin(gameState.elapsed * 1.35) * 4;
+  return [
+    { cx: x + (-74 + sway * 0.65) * scale, cy: y - 148 * scale, r: 38 * scale },
+    { cx: x + (74 + sway * 0.65) * scale, cy: y - 162 * scale, r: 34 * scale },
+    { cx: x + (8 + sway * 0.85) * scale, cy: y - 188 * scale, r: 50 * scale },
+  ];
+}
+
+function castBeamToCanopy(startX, startY, dirX, dirY, maxDist) {
+  const colliders = getBonsaiCanopyColliders();
+  let closestT = maxDist;
+  let hit = false;
+
+  for (let i = 0; i < colliders.length; i++) {
+    const c = colliders[i];
+    const ox = startX - c.cx;
+    const oy = startY - c.cy;
+    const b = 2 * (ox * dirX + oy * dirY);
+    const d = ox * ox + oy * oy - c.r * c.r;
+    const disc = b * b - 4 * d;
+    if (disc >= 0) {
+      const t = (-b - Math.sqrt(disc)) * 0.5;
+      if (t > 0 && t < closestT) {
+        closestT = t;
+        hit = true;
+      }
+    }
+  }
+
+  return {
+    hit,
+    distance: closestT,
+    endX: startX + dirX * closestT,
+    endY: startY + dirY * closestT,
+  };
+}
+
 function bindUIEvents() {
   // Main Menu
   document.getElementById("btn-start").addEventListener("click", () => startLevel(0));
@@ -212,6 +260,7 @@ function bindUIEvents() {
   document.getElementById("btn-level-back").addEventListener("click", () => setState(GAME_STATES.MAIN_MENU));
 
   // Playing HUD
+  document.getElementById("btn-fire-beam").addEventListener("click", toggleSelectedBeam);
   document.getElementById("btn-pause").addEventListener("click", () => setState(GAME_STATES.PAUSED));
   document.getElementById("btn-hud-complete").addEventListener("click", () => setState(GAME_STATES.LEVEL_COMPLETE));
   document.getElementById("btn-hud-gameover").addEventListener("click", () => setState(GAME_STATES.GAME_OVER));
@@ -327,6 +376,9 @@ function bindUIEvents() {
       selectSensor(gameState.selectedSensorIndex - 1);
     } else if (key === "arrowright" || key === "d") {
       selectSensor(gameState.selectedSensorIndex + 1);
+    } else if (key === " ") {
+      e.preventDefault();
+      toggleSelectedBeam();
     }
   });
 
@@ -381,8 +433,8 @@ function updateLayout() {
   gameState.sensor.y = groundY;
   gameState.sensor.scale = scale;
 
-  // Preserve aim offsets across window resizes
-  const prevOffsets = gameState.sensors.map((s) => s.aimOffset);
+  // Preserve aim offsets & beam state across window resizes
+  const prev = gameState.sensors;
   gameState.sensors = [
     {
       id: "S1",
@@ -391,7 +443,9 @@ function updateLayout() {
       scale: scale * 0.86,
       facing: 1,
       color: "244, 152, 130",
-      aimOffset: prevOffsets[0] ?? 8,
+      aimOffset: prev[0]?.aimOffset ?? 8,
+      beamActive: prev[0]?.beamActive ?? false,
+      activationFlash: prev[0]?.activationFlash ?? 0,
     },
     {
       id: "S2",
@@ -400,7 +454,9 @@ function updateLayout() {
       scale: scale,
       facing: -1,
       color: "244, 198, 130",
-      aimOffset: prevOffsets[1] ?? 0,
+      aimOffset: prev[1]?.aimOffset ?? 0,
+      beamActive: prev[1]?.beamActive ?? true,
+      activationFlash: prev[1]?.activationFlash ?? 0,
     },
     {
       id: "S3",
@@ -409,7 +465,9 @@ function updateLayout() {
       scale: scale * 0.78,
       facing: -1,
       color: "127, 209, 168",
-      aimOffset: prevOffsets[2] ?? -10,
+      aimOffset: prev[2]?.aimOffset ?? -10,
+      beamActive: prev[2]?.beamActive ?? false,
+      activationFlash: prev[2]?.activationFlash ?? 0,
     },
   ];
 }
@@ -703,6 +761,25 @@ function update(dt) {
       adjustSelectedSensor(-rotSpeed * dt);
     }
 
+    // Decay beam activation flashes and award bonus score for active canopy hits
+    for (let i = 0; i < gameState.sensors.length; i++) {
+      const s = gameState.sensors[i];
+      if (s.activationFlash > 0) {
+        s.activationFlash = Math.max(0, s.activationFlash - dt * 2.5);
+      }
+      if (s.beamActive) {
+        const tiltRad = (s.aimOffset * Math.PI) / 180;
+        const beamAngle = s.facing === 1 ? -tiltRad : Math.PI + tiltRad;
+        const dirX = Math.cos(beamAngle);
+        const dirY = Math.sin(beamAngle);
+        const startX = s.x + dirX * 32 * s.scale;
+        const startY = s.y - 138 * s.scale + dirY * 32 * s.scale;
+        if (castBeamToCanopy(startX, startY, dirX, dirY, gameState.width).hit) {
+          gameState.score += dt * 15;
+        }
+      }
+    }
+
     updateHud();
   }
 
@@ -960,31 +1037,80 @@ function renderBolometer() {
 
     ctx.restore();
 
-    // Radiant scanning beam aligned to the rotated sensor head angle
+    // Radiant glowing energy beam with ray-canopy collision & activation effects
     const beamAngle = facing === 1 ? -tiltRad : Math.PI + tiltRad;
-    const beamStartX = x + Math.cos(beamAngle) * 32 * scale;
-    const beamStartY = y - 138 * scale + Math.sin(beamAngle) * 32 * scale;
-    const beamLength = Math.hypot(bonsai.x - x, bonsai.y - 172 * bonsai.scale - (y - 138 * scale));
-    const targetX = beamStartX + Math.cos(beamAngle) * beamLength;
-    const targetY = beamStartY + Math.sin(beamAngle) * beamLength;
-    const perpX = -Math.sin(beamAngle);
-    const perpY = Math.cos(beamAngle);
-    const spread = (isSelected ? 30 : 20) * scale;
+    const dirX = Math.cos(beamAngle);
+    const dirY = Math.sin(beamAngle);
+    const beamStartX = x + dirX * 32 * scale;
+    const beamStartY = y - 138 * scale + dirY * 32 * scale;
+    const maxLen = Math.hypot(gameState.width, gameState.height);
+    const result = castBeamToCanopy(beamStartX, beamStartY, dirX, dirY, maxLen);
 
-    const beamGrad = ctx.createLinearGradient(beamStartX, beamStartY, targetX, targetY);
-    beamGrad.addColorStop(0, `rgba(${color}, ${isSelected ? 0.36 : 0.14})`);
-    beamGrad.addColorStop(1, `rgba(${color}, 0.0)`);
+    if (s.beamActive) {
+      const pulse = 1 + Math.sin(gameState.elapsed * 12 + idx) * 0.14;
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
 
-    ctx.save();
-    ctx.fillStyle = beamGrad;
-    ctx.beginPath();
-    ctx.moveTo(beamStartX - perpX * 4 * scale, beamStartY - perpY * 4 * scale);
-    ctx.lineTo(beamStartX + perpX * 4 * scale, beamStartY + perpY * 4 * scale);
-    ctx.lineTo(targetX + perpX * spread, targetY + perpY * spread);
-    ctx.lineTo(targetX - perpX * spread, targetY - perpY * spread);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
+      // Outer glowing energy aura
+      ctx.strokeStyle = `rgba(${color}, ${isSelected ? 0.38 : 0.24})`;
+      ctx.lineWidth = (isSelected ? 16 : 11) * scale * pulse;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(beamStartX, beamStartY);
+      ctx.lineTo(result.endX, result.endY);
+      ctx.stroke();
+
+      // Inner bright core
+      ctx.strokeStyle = "rgba(255, 250, 235, 0.9)";
+      ctx.lineWidth = (isSelected ? 3.8 : 2.6) * scale * pulse;
+      ctx.beginPath();
+      ctx.moveTo(beamStartX, beamStartY);
+      ctx.lineTo(result.endX, result.endY);
+      ctx.stroke();
+
+      // Activation flash ring at lens aperture
+      if (s.activationFlash > 0) {
+        const ringR = (10 + (1 - s.activationFlash) * 34) * scale;
+        ctx.strokeStyle = `rgba(${color}, ${s.activationFlash})`;
+        ctx.lineWidth = 3 * scale;
+        ctx.beginPath();
+        ctx.arc(beamStartX, beamStartY, ringR, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Collision impact flare on bonsai canopy
+      if (result.hit) {
+        const flareR = (14 + Math.sin(gameState.elapsed * 16) * 4) * scale;
+        const flareGrad = ctx.createRadialGradient(
+          result.endX,
+          result.endY,
+          2,
+          result.endX,
+          result.endY,
+          flareR
+        );
+        flareGrad.addColorStop(0, "rgba(255, 255, 240, 0.95)");
+        flareGrad.addColorStop(0.45, `rgba(${color}, 0.65)`);
+        flareGrad.addColorStop(1, `rgba(${color}, 0)`);
+        ctx.fillStyle = flareGrad;
+        ctx.beginPath();
+        ctx.arc(result.endX, result.endY, flareR, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.restore();
+    } else if (isSelected) {
+      // Subtle dashed aim preview guide line when selected sensor is off
+      ctx.save();
+      ctx.strokeStyle = `rgba(${color}, 0.35)`;
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([6, 6]);
+      ctx.beginPath();
+      ctx.moveTo(beamStartX, beamStartY);
+      ctx.lineTo(result.endX, result.endY);
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 }
 
