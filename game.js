@@ -71,6 +71,7 @@ const hudScore = document.getElementById("hud-score");
 const hudEnergy = document.getElementById("hud-energy");
 const hudSources = document.getElementById("hud-sources");
 const hudSensor = document.getElementById("hud-sensor");
+const btnMute = document.getElementById("btn-mute");
 const btnPowerCycle = document.getElementById("btn-power-cycle");
 const detectionBarFill = document.getElementById("detection-bar-fill");
 const stateOverlay = document.getElementById("state-overlay");
@@ -126,8 +127,88 @@ const gameState = {
   hoveredBranchIndex: -1,
   branchKnots: [],
   chutes: { a: 0, b: 0, balanced: false },
+  muted: false,
+  audioCtx: null,
   waves: [],
 };
+
+function playSfx(type) {
+  if (gameState.muted) return;
+  try {
+    if (!gameState.audioCtx) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      gameState.audioCtx = new AudioCtx();
+    }
+    if (gameState.audioCtx.state === "suspended") {
+      gameState.audioCtx.resume();
+    }
+    const ac = gameState.audioCtx;
+    const now = ac.currentTime;
+    const osc = ac.createOscillator();
+    const gain = ac.createGain();
+    osc.connect(gain);
+    gain.connect(ac.destination);
+
+    if (type === "select") {
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(520, now);
+      gain.gain.setValueAtTime(0.05, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+      osc.start(now);
+      osc.stop(now + 0.06);
+    } else if (type === "beamOn") {
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(320, now);
+      osc.frequency.exponentialRampToValueAtTime(640, now + 0.14);
+      gain.gain.setValueAtTime(0.08, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+      osc.start(now);
+      osc.stop(now + 0.18);
+    } else if (type === "beamOff") {
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(420, now);
+      osc.frequency.exponentialRampToValueAtTime(200, now + 0.12);
+      gain.gain.setValueAtTime(0.06, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+      osc.start(now);
+      osc.stop(now + 0.14);
+    } else if (type === "prune") {
+      osc.type = "square";
+      osc.frequency.setValueAtTime(260, now);
+      osc.frequency.exponentialRampToValueAtTime(120, now + 0.07);
+      gain.gain.setValueAtTime(0.05, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+      osc.start(now);
+      osc.stop(now + 0.08);
+    } else if (type === "discover") {
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(523.25, now);
+      osc.frequency.setValueAtTime(659.25, now + 0.08);
+      osc.frequency.setValueAtTime(783.99, now + 0.16);
+      gain.gain.setValueAtTime(0.1, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+      osc.start(now);
+      osc.stop(now + 0.36);
+    } else if (type === "complete") {
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(440, now);
+      osc.frequency.setValueAtTime(554.37, now + 0.12);
+      osc.frequency.setValueAtTime(659.25, now + 0.24);
+      gain.gain.setValueAtTime(0.12, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
+      osc.start(now);
+      osc.stop(now + 0.55);
+    }
+  } catch (_) {}
+}
+
+function toggleMute() {
+  gameState.muted = !gameState.muted;
+  if (btnMute) {
+    btnMute.textContent = gameState.muted ? "Sound: Off" : "Sound: On";
+  }
+}
 
 function formatTime(seconds) {
   const total = Math.max(0, Math.floor(seconds));
@@ -238,7 +319,7 @@ function setState(nextState) {
   gameState.mode = nextState;
 
   if (statusBadge) {
-    statusBadge.textContent = `Phase 17 · ${STATE_LABELS[nextState]}`;
+    statusBadge.textContent = `Phase 18 · ${STATE_LABELS[nextState]}`;
   }
 
   // Toggle HUD visibility
@@ -254,6 +335,7 @@ function setState(nextState) {
   });
 
   if (nextState === GAME_STATES.LEVEL_COMPLETE) {
+    playSfx("complete");
     const level = LEVELS[gameState.currentLevelIndex];
     // Award completion & balance bonuses and unlock the next level
     if (gameState.chutes.balanced) {
@@ -325,6 +407,7 @@ function selectSensor(index) {
   const count = gameState.sensors.length;
   if (!count) return;
   gameState.selectedSensorIndex = ((index % count) + count) % count;
+  playSfx("select");
   updateHud();
 }
 
@@ -369,6 +452,7 @@ function toggleSelectedBeam() {
     return;
   }
   s.beamActive = !s.beamActive;
+  playSfx(s.beamActive ? "beamOn" : "beamOff");
   if (s.beamActive) {
     s.activationFlash = 1.0;
   }
@@ -459,6 +543,7 @@ function bindUIEvents() {
   document.getElementById("btn-level-back").addEventListener("click", () => setState(GAME_STATES.MAIN_MENU));
 
   // Playing HUD
+  if (btnMute) btnMute.addEventListener("click", toggleMute);
   if (btnPowerCycle) btnPowerCycle.addEventListener("click", () => cycleSelectedPower(1));
   document.getElementById("btn-fire-beam").addEventListener("click", toggleSelectedBeam);
   document.getElementById("btn-pause").addEventListener("click", () => setState(GAME_STATES.PAUSED));
@@ -506,6 +591,7 @@ function bindUIEvents() {
     if (branchIdx >= 0) {
       gameState.overgrownBranches[branchIdx].pruned = true;
       gameState.score += 25;
+      playSfx("prune");
       updateHud();
       return;
     }
@@ -592,6 +678,8 @@ function bindUIEvents() {
       cycleSelectedPower(-1);
     } else if (key === "]") {
       cycleSelectedPower(1);
+    } else if (key === "m") {
+      toggleMute();
     }
   });
 
@@ -1129,6 +1217,7 @@ function update(dt) {
               if (!h.discovered && h.reveal >= 1) {
                 h.discovered = true;
                 gameState.score += 50;
+                playSfx("discover");
               }
             }
           }
