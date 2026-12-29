@@ -319,7 +319,7 @@ function setState(nextState) {
   gameState.mode = nextState;
 
   if (statusBadge) {
-    statusBadge.textContent = `Phase 18 · ${STATE_LABELS[nextState]}`;
+    statusBadge.textContent = `Phase 19 · ${STATE_LABELS[nextState]}`;
   }
 
   // Toggle HUD visibility
@@ -546,6 +546,7 @@ function bindUIEvents() {
   if (btnMute) btnMute.addEventListener("click", toggleMute);
   if (btnPowerCycle) btnPowerCycle.addEventListener("click", () => cycleSelectedPower(1));
   document.getElementById("btn-fire-beam").addEventListener("click", toggleSelectedBeam);
+  document.getElementById("btn-hud-restart").addEventListener("click", () => startLevel(gameState.currentLevelIndex));
   document.getElementById("btn-pause").addEventListener("click", () => setState(GAME_STATES.PAUSED));
   document.getElementById("btn-hud-complete").addEventListener("click", () => setState(GAME_STATES.LEVEL_COMPLETE));
   document.getElementById("btn-hud-gameover").addEventListener("click", () => setState(GAME_STATES.GAME_OVER));
@@ -657,6 +658,16 @@ function bindUIEvents() {
 
     if (key === "enter" && gameState.mode === GAME_STATES.MAIN_MENU) {
       startLevel(0);
+      return;
+    }
+
+    if (
+      key === "r" &&
+      (gameState.mode === GAME_STATES.PLAYING ||
+        gameState.mode === GAME_STATES.PAUSED ||
+        gameState.mode === GAME_STATES.GAME_OVER)
+    ) {
+      startLevel(gameState.currentLevelIndex);
       return;
     }
 
