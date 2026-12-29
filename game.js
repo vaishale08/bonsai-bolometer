@@ -23,9 +23,39 @@ const STATE_LABELS = {
 };
 
 const LEVELS = [
-  { id: 1, name: "Sprout", difficulty: "Calm", targetScore: 100 },
-  { id: 2, name: "Canopy", difficulty: "Moderate", targetScore: 250 },
-  { id: 3, name: "Zenith", difficulty: "Intense", targetScore: 400 },
+  {
+    id: 1,
+    name: "Sprout",
+    difficulty: "Calm",
+    targetScore: 100,
+    chambers: [
+      { rx: 0.30, ry: 0.44, r: 22 },
+      { rx: 0.50, ry: 0.48, r: 22 },
+    ],
+  },
+  {
+    id: 2,
+    name: "Canopy",
+    difficulty: "Moderate",
+    targetScore: 250,
+    chambers: [
+      { rx: 0.28, ry: 0.36, r: 20 },
+      { rx: 0.42, ry: 0.28, r: 20 },
+      { rx: 0.55, ry: 0.42, r: 20 },
+    ],
+  },
+  {
+    id: 3,
+    name: "Zenith",
+    difficulty: "Intense",
+    targetScore: 400,
+    chambers: [
+      { rx: 0.26, ry: 0.52, r: 19 },
+      { rx: 0.34, ry: 0.26, r: 19 },
+      { rx: 0.49, ry: 0.30, r: 19 },
+      { rx: 0.56, ry: 0.52, r: 19 },
+    ],
+  },
 ];
 
 const canvas = document.getElementById("game-canvas");
@@ -39,6 +69,7 @@ const hudOverlay = document.getElementById("hud-overlay");
 const hudLevel = document.getElementById("hud-level");
 const hudTime = document.getElementById("hud-time");
 const hudScore = document.getElementById("hud-score");
+const hudSources = document.getElementById("hud-sources");
 const hudSensor = document.getElementById("hud-sensor");
 const stateOverlay = document.getElementById("state-overlay");
 const levelGrid = document.getElementById("level-grid");
@@ -84,6 +115,7 @@ const gameState = {
   hoveredSensorIndex: -1,
   isDraggingAim: false,
   keysHeld: new Set(),
+  heatSources: [],
   waves: [],
 };
 
@@ -94,11 +126,28 @@ function formatTime(seconds) {
   return `${mins}:${secs}`;
 }
 
+function generateHeatSources(levelIndex) {
+  const level = LEVELS[levelIndex] || LEVELS[0];
+  gameState.heatSources = level.chambers.map((c, idx) => ({
+    id: idx + 1,
+    rx: c.rx,
+    ry: c.ry,
+    r: c.r,
+    reveal: 0,
+    discovered: false,
+    pulsePhase: idx * 1.4,
+  }));
+}
+
 function updateHud() {
   const level = LEVELS[gameState.currentLevelIndex];
   if (hudLevel) hudLevel.textContent = `Level ${level.id}: ${level.name}`;
   if (hudTime) hudTime.textContent = formatTime(gameState.levelTime);
   if (hudScore) hudScore.textContent = `Score: ${Math.floor(gameState.score)}`;
+  if (hudSources) {
+    const found = gameState.heatSources.filter((h) => h.discovered).length;
+    hudSources.textContent = `Sources: ${found}/${gameState.heatSources.length}`;
+  }
   if (hudSensor && gameState.sensors[gameState.selectedSensorIndex]) {
     const active = gameState.sensors[gameState.selectedSensorIndex];
     const deg = Math.round(active.aimOffset);
@@ -110,7 +159,7 @@ function setState(nextState) {
   gameState.mode = nextState;
 
   if (statusBadge) {
-    statusBadge.textContent = `Phase 7 · ${STATE_LABELS[nextState]}`;
+    statusBadge.textContent = `Phase 8 · ${STATE_LABELS[nextState]}`;
   }
 
   // Toggle HUD visibility
@@ -150,6 +199,7 @@ function startLevel(index) {
   gameState.currentLevelIndex = Math.max(0, Math.min(index, LEVELS.length - 1));
   gameState.levelTime = 0;
   gameState.score = 0;
+  generateHeatSources(gameState.currentLevelIndex);
   setState(GAME_STATES.PLAYING);
 }
 
@@ -774,8 +824,29 @@ function update(dt) {
         const dirY = Math.sin(beamAngle);
         const startX = s.x + dirX * 32 * s.scale;
         const startY = s.y - 138 * s.scale + dirY * 32 * s.scale;
-        if (castBeamToCanopy(startX, startY, dirX, dirY, gameState.width).hit) {
+        const beamLen = castBeamToCanopy(startX, startY, dirX, dirY, gameState.width).distance;
+        if (beamLen < gameState.width) {
           gameState.score += dt * 15;
+        }
+
+        // Check if active beam sweeps over any hidden heat source inside a dark chamber
+        for (let j = 0; j < gameState.heatSources.length; j++) {
+          const h = gameState.heatSources[j];
+          const hx = h.rx * gameState.width;
+          const hy = h.ry * gameState.height;
+          const ox = hx - startX;
+          const oy = hy - startY;
+          const proj = ox * dirX + oy * dirY;
+          if (proj > 0 && proj < Math.max(beamLen, gameState.width * 0.6)) {
+            const perpDist = Math.abs(ox * dirY - oy * dirX);
+            if (perpDist <= h.r + 12) {
+              h.reveal = Math.min(1, h.reveal + dt * 1.4);
+              if (!h.discovered && h.reveal >= 1) {
+                h.discovered = true;
+                gameState.score += 50;
+              }
+            }
+          }
         }
       }
     }
@@ -1114,6 +1185,61 @@ function renderBolometer() {
   }
 }
 
+function renderHeatSources() {
+  const { width, height, heatSources, elapsed } = gameState;
+  const s = Math.min(width / 920, height / 518);
+
+  for (let i = 0; i < heatSources.length; i++) {
+    const h = heatSources[i];
+    const hx = h.rx * width;
+    const hy = h.ry * height;
+    const radius = h.r * s;
+
+    ctx.save();
+    // Dark chamber alcove housing the hidden heat source
+    ctx.fillStyle = "rgba(8, 12, 12, 0.78)";
+    ctx.strokeStyle = h.discovered
+      ? "rgba(255, 168, 92, 0.75)"
+      : "rgba(92, 118, 110, 0.35)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(hx, hy, radius + 6 * s, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Hidden heat source glow (faint until revealed by a radiant beam)
+    if (h.reveal > 0.02) {
+      const pulse = 1 + Math.sin(elapsed * 5 + h.pulsePhase) * 0.12;
+      const glowR = radius * (1.2 + h.reveal * 0.8) * pulse;
+      const grad = ctx.createRadialGradient(hx, hy, 2, hx, hy, glowR);
+      grad.addColorStop(0, `rgba(255, 224, 150, ${0.9 * h.reveal})`);
+      grad.addColorStop(0.5, `rgba(255, 118, 66, ${0.6 * h.reveal})`);
+      grad.addColorStop(1, "rgba(255, 92, 46, 0)");
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(hx, hy, glowR, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      // Very subtle silhouette hint inside dark chamber
+      ctx.fillStyle = "rgba(255, 140, 80, 0.06)";
+      ctx.beginPath();
+      ctx.arc(hx, hy, radius * 0.55, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Progress arc while discovering
+    if (h.reveal > 0 && !h.discovered) {
+      ctx.strokeStyle = "rgba(255, 198, 110, 0.85)";
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(hx, hy, radius + 9 * s, -Math.PI / 2, -Math.PI / 2 + h.reveal * Math.PI * 2);
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+}
+
 function render() {
   const { width, height } = gameState;
 
@@ -1122,6 +1248,7 @@ function render() {
 
   renderParticles();
   renderThermalWaves();
+  renderHeatSources();
   renderBonsai();
   renderBolometer();
 }
@@ -1169,6 +1296,7 @@ function init() {
   initWaves();
   buildLevelSelectCards();
   bindUIEvents();
+  generateHeatSources(0);
   setState(GAME_STATES.MAIN_MENU);
 
   window.addEventListener("resize", resizeCanvas);
